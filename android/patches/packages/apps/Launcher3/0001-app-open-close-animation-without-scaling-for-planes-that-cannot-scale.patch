@@ -1,0 +1,112 @@
+diff --git a/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java b/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java
+index 4fe7c2c5ad..a094bc1b6f 100644
+--- a/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java
++++ b/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java
+@@ -194,6 +194,14 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
+     private static final boolean ENABLE_SHELL_STARTING_SURFACE =
+             SystemProperties.getBoolean("persist.debug.shell_starting_surface", true);
+ 
++    /**
++     * For displays whose planes cannot scale: app windows are not scaled, rounded or given a
++     * shadow while they open and close (each of these makes SurfaceFlinger compose the window on
++     * the GPU). The window stays where it is and is revealed, or hidden, by its crop.
++     */
++    public static final boolean NO_SCALE_WINDOW_ANIM =
++            SystemProperties.getBoolean("ro.launcher.unscaled_window_anim", false);
++
+     /** Duration of status bar animations. */
+     public static final int STATUS_BAR_TRANSITION_DURATION = 120;
+ 
+@@ -1079,7 +1087,23 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
+                     AnimatedSurface surface = appSurfaces[i];
+                     SurfaceProperties builder = transaction.forSurface(surface.leash);
+ 
+-                    if (AnimatedSurfaceUtils.isOpening(surface)) {
++                    if (AnimatedSurfaceUtils.isOpening(surface) && NO_SCALE_WINDOW_ANIM
++                            && rotationChange == 0) {
++                        // The rectangle the scaled window would cover, as a crop of the
++                        // unscaled one
++                        float l = windowTransX0 + crop.left * scale;
++                        float t = windowTransY0 + crop.top * scale;
++                        Rect reveal = new Rect(Math.round(l), Math.round(t),
++                                Math.round(l + scaledCropWidth), Math.round(t + scaledCropHeight));
++                        matrix.reset();
++                        floatingView.update(mIconAlpha.value, floatingIconBounds, percent, 0f,
++                                mWindowRadius.value * scale, true /* isOpening */);
++                        builder.setMatrix(matrix)
++                                .setWindowCrop(reveal)
++                                .setAlpha(1f - mIconAlpha.value)
++                                .setCornerRadius(0)
++                                .setShadowRadius(0);
++                    } else if (AnimatedSurfaceUtils.isOpening(surface)) {
+                         matrix.setScale(scale, scale);
+                         if (rotationChange == 1) {
+                             matrix.postTranslate(windowTransY0,
+@@ -1319,7 +1343,8 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
+ 
+     private SurfaceControl addScrimLayer(SurfaceTransactionApplier applier,
+             AnimatedSurfaces surfaces) {
+-        if (!mIsAppLaunchBlurEnabled) {
++        // A colour layer cannot go on a display plane either: no scrim without scaling
++        if (!mIsAppLaunchBlurEnabled || NO_SCALE_WINDOW_ANIM) {
+             return null;
+         }
+ 
+@@ -1895,16 +1920,20 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
+                             crop.right = crop.bottom;
+                             crop.bottom = right;
+                         }
+-                        matrix.setScale(mScale.value, mScale.value,
+-                                tmpRect.centerX(),
+-                                tmpRect.centerY());
+-                        matrix.postTranslate(0, mDy.value);
+-                        matrix.postTranslate(tmpPos.x, tmpPos.y);
++                        if (NO_SCALE_WINDOW_ANIM) {
++                            matrix.setTranslate(tmpPos.x, tmpPos.y + mDy.value);
++                        } else {
++                            matrix.setScale(mScale.value, mScale.value,
++                                    tmpRect.centerX(),
++                                    tmpRect.centerY());
++                            matrix.postTranslate(0, mDy.value);
++                            matrix.postTranslate(tmpPos.x, tmpPos.y);
++                        }
+                         builder.setMatrix(matrix)
+                                 .setWindowCrop(crop)
+                                 .setAlpha(mAlpha.value)
+-                                .setCornerRadius(windowCornerRadius)
+-                                .setShadowRadius(mShadowRadius.value);
++                                .setCornerRadius(NO_SCALE_WINDOW_ANIM ? 0 : windowCornerRadius)
++                                .setShadowRadius(NO_SCALE_WINDOW_ANIM ? 0 : mShadowRadius.value);
+                     } else if (target.mode == MODE_OPENING) {
+                         matrix.setTranslate(tmpPos.x, tmpPos.y);
+                         builder.setMatrix(matrix)
+diff --git a/quickstep/src/com/android/launcher3/remoteanimations/SpringAnimRunner.kt b/quickstep/src/com/android/launcher3/remoteanimations/SpringAnimRunner.kt
+index 50e8b42116..1f3258f688 100644
+--- a/quickstep/src/com/android/launcher3/remoteanimations/SpringAnimRunner.kt
++++ b/quickstep/src/com/android/launcher3/remoteanimations/SpringAnimRunner.kt
+@@ -15,6 +15,7 @@
+  */
+ package com.android.launcher3.remoteanimations
+ 
++import com.android.launcher3.QuickstepTransitionManager
+ import android.graphics.Matrix
+ import android.graphics.Point
+ import android.graphics.Rect
+@@ -109,6 +110,17 @@ constructor(
+                     currentAnimTargetRectF,
+                 )
+ 
++                if (QuickstepTransitionManager.NO_SCALE_WINDOW_ANIM) {
++                    // The window stays in place; its crop shrinks to the target rectangle.
++                    currentAnimTargetRectF.round(tmpRect)
++                    matrix.reset()
++                    builder
++                        .setMatrix(matrix)
++                        .setWindowCrop(tmpRect)
++                        .setAlpha(getWindowAlpha(progress))
++                        .setCornerRadius(0f)
++                    continue
++                }
+                 // Scale the target window to match the currentRectF.
+                 val scale: Float
+ 

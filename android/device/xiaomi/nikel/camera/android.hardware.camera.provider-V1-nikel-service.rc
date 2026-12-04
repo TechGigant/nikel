@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+service vendor.camera.provider-nikel /vendor/bin/hw/android.hardware.camera.provider-V1-nikel-service
+    interface aidl android.hardware.camera.provider.ICameraProvider/external/0
+    class hal
+    user cameraserver
+    group audio camera input drmrpc usb
+    ioprio rt 4
+    capabilities SYS_NICE
+    task_profiles CameraServiceCapacity MaxPerformance

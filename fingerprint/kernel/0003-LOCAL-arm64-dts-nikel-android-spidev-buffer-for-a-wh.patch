@@ -1,0 +1,30 @@
+From a61e407ff5d55255b49c0bd337658b95cec4ba0e Mon Sep 17 00:00:00 2001
+From: TechGigant <giganttech@gmail.com>
+Date: Wed, 25 Nov 2026 14:20:05 +0100
+Subject: [PATCH] LOCAL: arm64: dts: nikel-android: spidev buffer for a whole
+ fingerprint frame
+
+The fingerprint sensor's frame is one 14,261-byte transfer; spidev's default
+buffer is 4096 bytes.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-android.dts | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-android.dts b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-android.dts
+index 1f9e857f3..6966d86ef 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-android.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-android.dts
+@@ -15,7 +15,7 @@ / {
+ 	 * BOARD_KERNEL_CMDLINE.
+ 	 */
+ 	chosen {
+-		bootargs = "firmware_class.path=/vendor/firmware/ log_buf_len=4M loop.max_part=7 printk.devkmsg=on rw vt.global_cursor_default=0 androidboot.init_fatal_reboot_target=recovery androidboot.boot_devices=11240000.mmc androidboot.fstab_suffix=nikel androidboot.selinux=permissive androidboot.verifiedbootstate=orange console=tty0 loglevel=4 maxcpus=10 cpuidle.off=1 mem_sleep_default=deep panic=10";
++		bootargs = "firmware_class.path=/vendor/firmware/ log_buf_len=4M loop.max_part=7 printk.devkmsg=on rw vt.global_cursor_default=0 androidboot.init_fatal_reboot_target=recovery androidboot.boot_devices=11240000.mmc androidboot.fstab_suffix=nikel androidboot.selinux=permissive androidboot.verifiedbootstate=orange console=tty0 loglevel=4 maxcpus=10 cpuidle.off=1 mem_sleep_default=deep spidev.bufsiz=16384 panic=10";
+ 	};
+ 
+ 	reserved-memory {
+-- 
+2.56.1
+

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Imported by the mainline layer's ueventd.rc as ueventd.${ro.hardware}.rc (LK names the hardware).
+# Firmware comes from the store the installer wrote to cust, and the Wi-Fi calibration (WIFI) and
+# the Bluetooth address (BT_Addr) from the phone's own nvdata; both are mounted by init.nikel.rc.
+firmware_directories /mnt/vendor/nikelstore/firmware/ /mnt/vendor/nvdata/APCFG/APRDEB/

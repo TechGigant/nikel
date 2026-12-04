@@ -1,0 +1,518 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Install LineageOS on a Xiaomi Redmi Note 4 MTK ("nikel") from a PC.
+
+  nikel-install --release <complete package directory> [options]
+  nikel-install --rom <Xiaomi ROM .tgz|.zip> --release <source release directory> [options]
+
+A complete package (made with --make-package) has finished boot, recovery and firmware
+images inside and needs no ROM. A source release has none of Xiaomi's or MediaTek's files;
+the tool then takes them from Xiaomi's ROM.
+
+The phone must be in the bootloader's fastboot mode (Volume-Down + Power) with an
+unlocked bootloader. The tool
+  1. takes firmware and the stock device tree from Xiaomi's ROM (nikel-extract),
+  2. puts that device tree behind our two kernels and packs boot.img and recovery.img,
+  3. starts our recovery from RAM (nothing is written for this),
+  4. checks the phone and copies its calibration partitions to the PC,
+  5. asks, then writes the partitions in WRITE and nothing else,
+  6. reads boot, recovery and cust back and compares them.
+"""
+
+import argparse
+import hashlib
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import time
+import zipfile
+import zlib
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+# adb and fastboot may also sit next to this tool or in a platform-tools folder beside it (the
+# usual way on Windows)
+os.environ['PATH'] = os.pathsep.join([HERE, os.path.join(HERE, 'platform-tools'),
+                                      os.environ.get('PATH', '')])
+
+# The only partitions this tool ever names in a write or an erase. The four logical ones live
+# inside the stock "system" partition, which becomes Android's super. The recovery's kernel
+# refuses writes outside the same list (plus "para", which the recovery itself uses as misc).
+WRITE_RAW = ('cust', 'recovery', 'boot')
+WRITE_LOGICAL = ('system', 'system_ext', 'product', 'vendor')
+ERASE = ('userdata', 'cache', 'metadata')
+SUPER = 'system'
+
+# Copied to the PC before anything is written. Never written by this tool.
+BACKUP = ('proinfo', 'nvram', 'nvdata', 'nvcfg', 'protect1', 'protect2', 'seccfg', 'para',
+          'lk', 'lk2', 'logo', 'tee1', 'tee2', 'keystore', 'oemkeystore', 'boot', 'recovery')
+
+# Stock partition table (the tool does not change it and refuses another one).
+SIZES = {'boot': 0x1000000, 'recovery': 0x1000000, 'cust': 0x20600000, 'cache': 0x1b000000,
+         'metadata': 0x2000000, 'para': 0x80000, 'system': 0xc0000000}
+
+CONFIRMED_PANELS = ('nt35532_fhd_boe_vdo_lcm',)
+# name of the I2C device the kernel's prober found the touch controller as (Goodix GT915L)
+CONFIRMED_TOUCH = ('gt911',)
+
+ANDROID_FILES = ('super_empty.img', 'system.img', 'system_ext.img', 'product.img', 'vendor.img')
+SOURCE_FILES = ('kernel-boot.gz', 'ramdisk-boot.img', 'kernel-recovery.gz',
+                'ramdisk-recovery.img') + ANDROID_FILES
+PACKAGE_FILES = ('boot.img', 'recovery.img', 'cust.img') + ANDROID_FILES
+
+# Boot image layout of the stock images (header version 0); LK takes the 64-bit path from the
+# bootopt= word and passes at most 99 characters of this field.
+PAGE = 2048
+BASE = 0x40000000
+KERNEL_ADDR = BASE + 0x00080000
+RAMDISK_ADDR = BASE + 0x05000000
+SECOND_ADDR = BASE + 0x00f00000
+TAGS_ADDR = BASE + 0x04000000
+CMDLINE = b'bootopt=64S3,32N2,64N2'
+# The system's kernel keeps the bootloader's logo on screen and prints nothing when it finds
+# this word; --boot-messages leaves it out.
+CMDLINE_QUIET = CMDLINE + b' keepsplash'
+LK_GUNZIP_LIMIT = 0x1c00000     # LK's buffer for the unpacked kernel; larger hangs it
+RAMDISK_LIMIT = 0x1000000
+
+
+def run(cmd, **kw):
+    # adb and fastboot would otherwise read the answer meant for our own prompt
+    return subprocess.run(cmd, stdin=subprocess.DEVNULL, **kw)
+
+
+def die(msg):
+    sys.exit('nikel-install: ' + msg)
+
+
+def say(msg):
+    print(msg, flush=True)
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for b in iter(lambda: f.read(1 << 20), b''):
+            h.update(b)
+    return h.hexdigest()
+
+
+def gunzip_size(data):
+    d = zlib.decompressobj(31)
+    n = 0
+    for i in range(0, len(data), 1 << 20):
+        n += len(d.decompress(data[i:i + (1 << 20)]))
+    if not d.eof or d.unused_data:
+        die('a kernel in the release is not one complete gzip stream')
+    return n
+
+
+def pack_bootimg(kernel_gz, dtb, ramdisk, out, cmdline=CMDLINE):
+    if gunzip_size(kernel_gz) > LK_GUNZIP_LIMIT:
+        die('kernel too large for the bootloader')
+    if len(ramdisk) > RAMDISK_LIMIT:
+        die('ramdisk too large')
+    kernel = kernel_gz + dtb
+    sha = hashlib.sha1()
+    for part in (kernel, ramdisk, b''):
+        sha.update(part)
+        sha.update(struct.pack('<I', len(part)))
+    hdr = struct.pack('<8s10I16s512s32s1024s', b'ANDROID!', len(kernel), KERNEL_ADDR,
+                      len(ramdisk), RAMDISK_ADDR, 0, SECOND_ADDR, TAGS_ADDR, PAGE, 0, 0,
+                      b'', cmdline, sha.digest(), b'')
+
+    def pad(b):
+        return b + bytes(-len(b) % PAGE)
+    img = pad(hdr) + pad(kernel) + pad(ramdisk)
+    if len(img) > SIZES['boot']:
+        die('%s would be %d bytes, the partition has %d' % (out, len(img), SIZES['boot']))
+    with open(out, 'wb') as f:
+        f.write(img)
+
+
+def set_cmdline(src, out, cmdline):
+    """Copy a boot image with another command line in its header."""
+    with open(src, 'rb') as f:
+        img = bytearray(f.read())
+    if img[:8] != b'ANDROID!':
+        die(src + ' is not a boot image')
+    img[64:64 + 512] = cmdline.ljust(512, b'\0')
+    with open(out, 'wb') as f:
+        f.write(img)
+
+
+def check_release(rel):
+    """Verify the directory against its SHA256SUMS; True if it is a complete package."""
+    sums = {}
+    try:
+        with open(os.path.join(rel, 'SHA256SUMS')) as f:
+            for line in f:
+                h, name = line.split()
+                sums[name.lstrip('*')] = h
+    except (OSError, ValueError):
+        die('no usable SHA256SUMS in ' + rel)
+    complete = 'boot.img' in sums
+    for name in PACKAGE_FILES if complete else SOURCE_FILES:
+        p = os.path.join(rel, name)
+        if name not in sums or not os.path.isfile(p):
+            die('the release lacks ' + name)
+        if sha256(p) != sums[name]:
+            die(name + ' does not match SHA256SUMS: download the release again')
+    return complete
+
+
+PACKAGE_BAT = """@echo off\r
+rem Windows starter: needs Python 3 (python.org) and Google's platform-tools (adb.exe,\r
+rem fastboot.exe) on the PATH, in this folder or in a platform-tools folder inside it.\r
+where py >nul 2>nul\r
+if %errorlevel%==0 (py -3 "%~dp0nikel-install" --release "%~dp0." %*) else (python "%~dp0nikel-install" --release "%~dp0." %*)\r
+pause\r
+"""
+
+PACKAGE_README = """LineageOS for the Xiaomi Redmi Note 4 MTK ("nikel", MT6797), on mainline Linux.
+NOT for the Snapdragon Redmi Note 4 ("mido").
+
+Install (PC with Python 3, fastboot and adb; unlocked bootloader):
+  1. Unpack this archive.
+  2. Phone off, then Volume-Down + Power: fastboot mode. Plug it in.
+  3. Linux: ./nikel-install --release .
+     Windows: install.bat (needs a fastboot driver for the phone; not tested on Windows)
+
+The tool starts a recovery from RAM, checks the phone, copies the partitions that hold the
+IMEI and calibration to your PC, asks, and then writes cust, system, recovery and boot and
+erases userdata, cache and metadata. ALL DATA ON THE PHONE IS ERASED. Nothing else is
+written. Back to MIUI: Xiaomi's fastboot ROM.
+
+boot.img, recovery.img and cust.img contain files from Xiaomi's ROM %s
+(device tree, connectivity firmware, suspend microcode, camera tuning); see NOTICE.
+The Wi-Fi calibration and the addresses stay on your phone and are read from there.
+"""
+
+
+def make_package(out, images, release, source_note):
+    """One archive with finished images, for people who do not have Xiaomi's ROM at hand."""
+    stage = {n: images[n.split('.')[0]] for n in ('boot.img', 'recovery.img', 'cust.img')}
+    for n in ANDROID_FILES:
+        stage[n] = os.path.join(release, n)
+    sums = ''.join('%s  %s\n' % (sha256(p), n) for n, p in sorted(stage.items()))
+    try:
+        with open(source_note) as f:
+            source = f.read()
+    except OSError:
+        source = ''
+    rom = ''
+    for line in source.split('\n'):
+        if line.startswith('rom '):
+            rom = line[4:].strip()
+    top = os.path.splitext(os.path.basename(out))[0]
+    say('writing ' + out)
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for n, p in sorted(stage.items()):
+            z.write(p, top + '/' + n)
+        z.writestr(top + '/SHA256SUMS', sums)
+        z.writestr(top + '/README.txt', PACKAGE_README % rom)
+        z.writestr(top + '/NOTICE', 'Files of Xiaomi and MediaTek inside cust.img (firmware/), and '
+                   'the device tree appended to the\nkernels in boot.img and recovery.img, '
+                   'unchanged from the ROM named below:\n\n' + source)
+        z.writestr(top + '/install.bat', PACKAGE_BAT)
+        info = zipfile.ZipInfo(top + '/nikel-install', time.localtime()[:6])
+        info.external_attr = 0o755 << 16
+        info.compress_type = zipfile.ZIP_DEFLATED
+        with open(os.path.realpath(__file__), 'rb') as f:
+            z.writestr(info, f.read())
+    say('%s: %d MB, sha256 %s' % (out, os.path.getsize(out) >> 20, sha256(out)))
+
+
+class Phone:
+    def __init__(self, serial):
+        for t in ('fastboot', 'adb'):
+            if not shutil.which(t):
+                die(t + ' not found (Android platform tools)')
+        self.serial = serial
+
+    def find(self):
+        out = run(['fastboot', 'devices'], capture_output=True, text=True,
+                             timeout=20).stdout.split('\n')
+        devs = [l.split()[0] for l in out if l.strip()]
+        if self.serial:
+            if self.serial not in devs:
+                die('no phone with that serial number in fastboot mode')
+        elif len(devs) != 1:
+            die('%d devices in fastboot mode; attach only the phone or use --serial' % len(devs))
+        else:
+            self.serial = devs[0]
+
+    def fastboot(self, *args, timeout=None, check=True):
+        p = run(['fastboot', '-s', self.serial] + list(args), capture_output=True,
+                           text=True, timeout=timeout)
+        if check and p.returncode:
+            die('fastboot %s failed:\n%s' % (' '.join(args[:2]), p.stderr.strip()))
+        return p.stderr + p.stdout
+
+    def getvar(self, name):
+        try:
+            out = self.fastboot('getvar', name, timeout=10, check=False)
+        except subprocess.TimeoutExpired:
+            return None
+        for line in out.split('\n'):
+            if line.startswith(name + ':'):
+                return line[len(name) + 1:].strip()
+        return None
+
+    def adb(self, *args, timeout=60, binary=False):
+        p = run(['adb', '-s', self.serial] + list(args), capture_output=True,
+                           timeout=timeout)
+        if p.returncode:
+            die('adb %s failed: %s' % (args[0], p.stderr.decode(errors='replace').strip()))
+        return p.stdout if binary else p.stdout.decode(errors='replace').strip()
+
+    def sh(self, cmd, timeout=60):
+        return self.adb('shell', cmd, timeout=timeout)
+
+    def wait_recovery(self, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            try:
+                p = run(['adb', '-s', self.serial, 'get-state'], capture_output=True,
+                                   text=True, timeout=5)
+                if p.stdout.strip() == 'recovery':
+                    return
+            except subprocess.TimeoutExpired:
+                pass
+            time.sleep(2)
+        die('the recovery did not come up on USB')
+
+    def wait_fastbootd(self, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            if self.getvar('is-userspace') == 'yes':
+                return
+            time.sleep(2)
+        die('fastbootd did not come up')
+
+    def part_sha256(self, name, size):
+        out = self.sh('head -c %d /dev/block/by-name/%s | sha256sum' % (size, name), timeout=300)
+        return out.split()[0] if out else ''
+
+
+def check_phone(ph, experimental):
+    if ph.sh('getprop ro.product.device') != 'nikel':
+        die('this is not our recovery; stopping')
+    names = ph.sh('ls /dev/block/by-name').split()
+    for part in WRITE_RAW + ERASE + BACKUP + (SUPER,):
+        if part not in names:
+            die('the phone has no partition "%s": not the stock partition table' % part)
+    for part, size in SIZES.items():
+        got = ph.sh('blockdev --getsize64 /dev/block/by-name/' + part)
+        if got != str(size):
+            die('partition "%s" is %s bytes, expected %d: not the stock partition table'
+                % (part, got, size))
+    panel = ''
+    for word in ph.sh('cat /proc/cmdline').split():
+        if word.startswith('lcm='):
+            panel = word.split('-', 1)[-1]
+    touch = ph.sh('cat /sys/devices/platform/nikel-ts-prober/touchscreen/name 2>/dev/null')
+    unconfirmed = []
+    for what, found, known in (('panel', panel, CONFIRMED_PANELS),
+                               ('touch controller', touch, CONFIRMED_TOUCH)):
+        if found in known:
+            say('%s: %s (confirmed hardware)' % (what, found))
+        else:
+            say('%s: %s: NOT confirmed' % (what, found or 'not found'))
+            unconfirmed.append(what)
+    if unconfirmed and not experimental:
+        die('this %s has never run this system; the screen may stay black or not react\n'
+            'to touch. Nothing was written. To try anyway: --experimental'
+            % ' and '.join(unconfirmed))
+
+
+def backup(ph, directory):
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    os.chmod(directory, 0o700)
+    say('copying %d partitions to %s' % (len(BACKUP), directory))
+    lines = []
+    for part in BACKUP:
+        path = os.path.join(directory, part + '.img')
+        with open(path, 'wb') as f:
+            p = run(['adb', '-s', ph.serial, 'exec-out',
+                                'dd if=/dev/block/by-name/%s bs=1M 2>/dev/null' % part],
+                               stdout=f, timeout=600)
+        size = os.path.getsize(path)
+        want = int(ph.sh('blockdev --getsize64 /dev/block/by-name/' + part))
+        if p.returncode or size != want:
+            die('copy of "%s" is incomplete; nothing was written to the phone' % part)
+        h = sha256(path)
+        if ph.part_sha256(part, size) != h:
+            die('copy of "%s" differs from the phone; nothing was written to the phone' % part)
+        lines.append('%s  %s.img\n' % (h, part))
+    with open(os.path.join(directory, 'SHA256SUMS'), 'w') as f:
+        f.writelines(lines)
+    say('backup complete and compared. It holds the IMEI and the radio calibration of this\n'
+        'phone: keep it, and keep it private.')
+
+
+def flash(ph, part, path):
+    if part not in WRITE_RAW + WRITE_LOGICAL:
+        die('internal error: "%s" is not on the write list' % part)
+    say('writing ' + part)
+    ph.fastboot('flash', part, path)           # no timeout: a killed fastboot desynchronises
+
+
+def erase(ph, part):
+    if part not in ERASE:
+        die('internal error: "%s" is not on the erase list' % part)
+    say('erasing ' + part + (' (takes minutes)' if part == 'userdata' else ''))
+    ph.fastboot('erase', part)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('--rom', help="Xiaomi's fastboot (.tgz) or recovery (.zip) ROM "
+                    '(not needed with a complete package)')
+    ap.add_argument('--release', required=True, help='directory of the unpacked release')
+    ap.add_argument('--work', default='nikel-work', help='working directory (default nikel-work)')
+    ap.add_argument('--backup', help='backup directory (default <work>/backup-<time>)')
+    ap.add_argument('--serial', help='fastboot serial number, with several devices attached')
+    ap.add_argument('--update', action='store_true',
+                    help='keep data: write the system only (a phone that already runs it)')
+    ap.add_argument('--experimental', action='store_true',
+                    help='continue on hardware nobody has confirmed')
+    ap.add_argument('--allow-unpinned', action='store_true',
+                    help='accept a ROM version whose files are not in the pin list')
+    ap.add_argument('--make-package', metavar='ZIP',
+                    help='write a complete package (finished images and this tool) and stop')
+    ap.add_argument('--boot-messages', action='store_true',
+                    help='show the kernel and system messages while the phone starts, '
+                         'not the logo')
+    ap.add_argument('--prepare-only', action='store_true',
+                    help='build the images and stop; the phone is not contacted')
+    ap.add_argument('--check-only', action='store_true',
+                    help='start the recovery from RAM, check and back up, write nothing')
+    a = ap.parse_args()
+
+    complete = check_release(a.release)
+    images = {}
+    if complete:
+        if a.make_package:
+            die('this is a complete package already')
+        for name in ('boot', 'recovery', 'cust'):
+            images[name] = os.path.join(a.release, name + '.img')
+    else:
+        if not a.rom:
+            die('this release has no firmware inside: --rom <Xiaomi ROM> is needed')
+        if os.name == 'nt':
+            die('taking the firmware from a ROM needs Linux (e2fsprogs); on Windows use the\n'
+                'complete package')
+        os.makedirs(a.work, exist_ok=True)
+        ex = os.path.join(a.work, 'rom')
+        cmd = [sys.executable, '-I', os.path.join(HERE, 'nikel-extract'), a.rom, '-o', ex]
+        if a.allow_unpinned:
+            cmd.append('--allow-unpinned')
+        say('reading ' + os.path.basename(a.rom))
+        if run(cmd).returncode:
+            die('could not take the firmware from the ROM')
+        with open(os.path.join(ex, 'stock.dtb'), 'rb') as f:
+            dtb = f.read()
+        for name in ('boot', 'recovery'):
+            with open(os.path.join(a.release, 'kernel-%s.gz' % name), 'rb') as f:
+                kernel = f.read()
+            with open(os.path.join(a.release, 'ramdisk-%s.img' % name), 'rb') as f:
+                ramdisk = f.read()
+            images[name] = os.path.join(a.work, name + '.img')
+            pack_bootimg(kernel, dtb, ramdisk, images[name],
+                         CMDLINE_QUIET if name == 'boot' else CMDLINE)
+        images['cust'] = os.path.join(ex, 'cust.img')
+        say('images ready in ' + a.work)
+    for name in WRITE_LOGICAL:
+        images[name] = os.path.join(a.release, name + '.img')
+    if a.boot_messages:
+        if a.make_package:
+            die('--boot-messages is a choice for one phone; a package always has the logo')
+        os.makedirs(a.work, exist_ok=True)
+        verbose = os.path.join(a.work, 'boot-messages.img')
+        set_cmdline(images['boot'], verbose, CMDLINE)
+        images['boot'] = verbose
+    if a.make_package:
+        make_package(a.make_package, images, a.release, os.path.join(ex, 'SOURCE'))
+        return
+    if a.prepare_only:
+        say('release checked; prepare only: the phone was not contacted')
+        return
+
+    ph = Phone(a.serial)
+    ph.find()
+    todo = list(WRITE_RAW) + ['%s (super)' % SUPER]
+    if not a.update:
+        todo += list(ERASE)
+    if ph.getvar('is-userspace') == 'yes':
+        # An earlier run stopped while writing and left the phone in fastbootd: go on from
+        # here. A restart could be fatal for the session if "boot" is half written, because
+        # the bootloader reads that partition even to start an image from RAM.
+        if a.check_only:
+            die('the phone is in fastbootd; put it in the bootloader (Volume-Down + Power)')
+        say('the phone is in fastbootd: continuing an interrupted run (checks and backup '
+            'were made by that run)')
+    else:
+        say('starting the recovery from RAM (nothing is written)')
+        ph.fastboot('boot', images['recovery'], timeout=120)
+        ph.wait_recovery(120)
+        check_phone(ph, a.experimental)
+        os.makedirs(a.work, exist_ok=True)
+        backup(ph, a.backup or os.path.join(a.work, time.strftime('backup-%Y%m%d-%H%M%S')))
+        if a.check_only:
+            say('check only: nothing was written. The phone stays in the recovery.')
+            return
+    say('\nThis will overwrite: ' + ', '.join(todo) + '.')
+    say('ALL DATA ON THE PHONE WILL BE ERASED.' if not a.update else 'User data is kept.')
+    try:
+        answer = input('Type "install" to continue: ').strip()
+    except EOFError:
+        answer = ''
+    if answer != 'install':
+        say('stopped; nothing was written by this run.')
+        return
+    if ph.getvar('is-userspace') != 'yes':
+        # the recovery turns into fastbootd in place; a restart would start the stock recovery
+        ph.sh('printf f | toybox nc -U /dev/socket/recovery')
+        ph.wait_fastbootd(60)
+    if ph.getvar('super-partition-name') != SUPER:
+        die('unexpected fastbootd; nothing was written')
+
+    # The host tool's wipe-super is a "flash system". Once the logical partitions exist that
+    # name means the logical system, so the layout is only created where there is none.
+    if ph.getvar('is-logical:' + SUPER) == 'yes':
+        say('logical partitions exist already')
+    elif a.update:
+        die('--update, but this phone does not run the system yet; nothing was written')
+    else:
+        say('creating the logical partitions in ' + SUPER)
+        ph.fastboot('wipe-super', os.path.join(a.release, 'super_empty.img'))
+    flash(ph, 'cust', images['cust'])
+    for name in WRITE_LOGICAL:
+        flash(ph, name, images[name])
+    if not a.update:
+        for name in ERASE:
+            erase(ph, name)
+    flash(ph, 'recovery', images['recovery'])
+    flash(ph, 'boot', images['boot'])
+    if ph.getvar('is-userspace') != 'yes':
+        die('lost the fastboot session. Do not restart the phone; run the tool again, it\n'
+            'continues from fastbootd.')
+
+    say('reading back')
+    ph.fastboot('reboot', 'recovery', timeout=60)      # back to the recovery, again in place
+    ph.wait_recovery(60)
+    bad = [n for n in WRITE_RAW
+           if ph.part_sha256(n, os.path.getsize(images[n])) != sha256(images[n])]
+    if bad:
+        die('%s on the phone differ(s) from what was sent. Do not restart the phone.\n'
+            'In the recovery menu choose Advanced, Enter fastboot, then run the tool again.'
+            % ', '.join(bad))
+    say('boot, recovery and cust are identical to what was sent')
+    ph.adb('reboot')
+    say('done. The first start takes about two minutes.')
+
+
+if __name__ == '__main__':
+    main()

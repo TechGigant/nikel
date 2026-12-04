@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: Apache-2.0
+# In /vendor/etc/init, where every file is read: LK names the hardware "mt6797", so nothing
+# that is looked up as init.${ro.hardware}.rc can carry the name nikel, and the mainline layer's
+# own init.mainline.rc (USB gadget, among others) is not found either.
+import /vendor/etc/init/hw/init.mainline.rc
+
+on fs
+    mount_all --early
+    # Firmware store (cust, written by the installer from the user's stock ROM) and the phone's own
+    # nvdata (Wi-Fi calibration, addresses); init/ueventd.mt6797.rc points the firmware loader at
+    # both. Mounted here and not from the fstab: fs_mgr replays the journal and runs e2fsck on an
+    # ext4 volume that was not unmounted cleanly, which nvdata never was. noload: no replay.
+    mkdir /mnt/vendor/nikelstore 0755 root root
+    mkdir /mnt/vendor/nvdata 0755 root root
+    mount ext4 /dev/block/by-name/cust /mnt/vendor/nikelstore ro nosuid nodev noexec noload,context=u:object_r:vendor_firmware_file:s0
+    mount ext4 /dev/block/by-name/nvdata /mnt/vendor/nvdata ro nosuid nodev noexec noload,context=u:object_r:vendor_firmware_file:s0
+
+on late-fs
+    mount_all --late
+
+on boot
+    # The composer runs as system and sets the brightness through the panel's backlight device
+    chown system system /sys/class/backlight/1401c000.dsi.0/brightness
+    chown system system /sys/class/backlight/1401c000.dsi.0/bl_power
+    # The camera provider drives the flash LED (torch and photo flash)
+    chown cameraserver camera /sys/class/leds/white:flash/brightness
+    chown cameraserver camera /sys/class/leds/yellow:flash/brightness
+
+# Where each class of work may run and how hard it may push the frequency. Clusters: cpu0-3
+# small A53 (1.39 GHz), cpu4-7 fast A53 (1.85 GHz), cpu8-9 A72 (2.1 GHz). Only what the user
+# is looking at gets the A72 pair; background work stays on the small cluster.
+on init
+    write /dev/cpuset/top-app/cpus 0-9
+    write /dev/cpuset/foreground/cpus 0-7
+    write /dev/cpuset/foreground_window/cpus 0-7
+    write /dev/cpuset/background/cpus 0-3
+    write /dev/cpuset/system-background/cpus 0-5
+    write /dev/cpuset/restricted/cpus 0-3
+    write /dev/cpuctl/top-app/cpu.uclamp.min 25
+    write /dev/cpuctl/background/cpu.uclamp.max 50
+    write /dev/cpuctl/system-background/cpu.uclamp.max 50
+
+# The touch controller only sleeps, or waits for a double tap, while its input device is
+# inhibited: the power HAL does that with the screen (powerhint.json, "TouchInhibit"). The
+# device's number is not fixed, so a script leaves a link with a fixed name.
+on post-fs
+    exec - root system -- /vendor/bin/sh /vendor/bin/nikel-touch-link.sh
+
+on boot
+    # nodes the power HAL writes (power/powerhint.json)
+    chown system system /sys/devices/platform/nikel-ts-prober/touchscreen/double_tap_wake
+    chown system system /sys/class/devfreq/13040000.gpu/min_freq
+
+# Wi-Fi: there is no vendor Wi-Fi HAL to power the chip's Wi-Fi when the framework starts it.
+# Writing 1 to WMT's /dev/wmtWifi powers it, loads WIFI_RAM_CODE_6797 and creates wlan0; from
+# then on wpa_supplicant drives it through nl80211 like any other interface.
+on property:vendor.dlkm.modules.ready=true
+    write /dev/wmtWifi 1
+    # suspend goes through the SPM firmware (without this the module's hook is a plain WFI)
+    write /sys/module/nikel_spm_suspend/parameters/armed 1
+
+# Bring-up aid: asleep the phone is gone from USB, and its wake-ups are too short for adb.
+# "setprop persist.vendor.nikel.stay_awake 1" keeps it awake over reboots until set to 0.
+on property:persist.vendor.nikel.stay_awake=1
+    write /sys/power/wake_lock nikel.dev
+on property:persist.vendor.nikel.stay_awake=0
+    write /sys/power/wake_unlock nikel.dev
+
+# Power-off charging (plugged in while off: the bootloader starts the kernel with mode
+# "charger", the kernel passes it on as androidboot.mode). Only the health service's charger
+# runs: battery picture, then a dark screen; unplugging powers off, holding Power starts
+# Android. Four small cores are plenty for that, and the A72 supply goes off with its cores.
+on charger
+    write /sys/devices/system/cpu/cpu9/online 0
+    write /sys/devices/system/cpu/cpu8/online 0
+    write /sys/devices/system/cpu/cpu7/online 0
+    write /sys/devices/system/cpu/cpu6/online 0
+    write /sys/devices/system/cpu/cpu5/online 0
+    write /sys/devices/system/cpu/cpu4/online 0
+
+# No shell on the kernel console: nothing is attached to it, and Android shows a permanent
+# "Serial console enabled" notification for as long as the service runs.
+on property:init.svc.console=running
+    stop console

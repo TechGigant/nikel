@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+soong_namespace {
+}
+
+// Hints of the libperfmgr power HAL (TARGET_POWER_HAL := perfmgr-lineage): boosts for app
+// launch and touch, and the touch controller's double-tap gesture
+prebuilt_etc {
+    name: "powerhint.json",
+    src: "power/powerhint.json",
+    vendor: true,
+}

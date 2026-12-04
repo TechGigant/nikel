@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Keys below the screen, as the device tree reports them: Menu (139), Home (172), Back (158).
+# The left key acts as the recents key.
+key 139   APP_SWITCH   VIRTUAL
+key 172   HOME         VIRTUAL
+key 158   BACK         VIRTUAL

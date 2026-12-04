@@ -1,0 +1,18 @@
+# Android on the phone's own storage (eMMC), stock partition table.
+# - The dynamic partitions live in the stock "system" partition (androidboot.super_partition).
+# - "para" is the block the bootloader reads its messages from: Android's misc.
+# - Data is encrypted per file. Metadata encryption is not used: it needs dm-default-key, which
+#   the mainline kernel does not have. The phone has no hardware key store, so the keys are
+#   protected by the lock-screen secret in software only.
+# - No "nobarrier" anywhere: the eMMC's write cache is on and flushes must reach it.
+# - The kernel refuses writes to every eMMC partition not named in its device tree
+#   (userdata, cache, metadata, para for the running system).
+# - The stock "cache" partition is not used: Android keeps /cache in /data, and a recovery
+#   with a /cache entry complains on screen about the directories nobody made there.
+system                        /system      erofs  ro                                             logical,first_stage_mount
+system_ext                    /system_ext  erofs  ro                                             logical,first_stage_mount
+product                       /product     erofs  ro                                             logical,first_stage_mount
+vendor                        /vendor      erofs  ro                                             logical,first_stage_mount
+/dev/block/by-name/metadata   /metadata    ext4   noatime,nosuid,nodev,discard                   wait,check,formattable,first_stage_mount
+/dev/block/by-name/userdata   /data        f2fs   noatime,nosuid,nodev,discard,reserve_root=32768 latemount,wait,check,formattable,quota,fileencryption=aes-256-xts:aes-256-cts:v2
+/dev/block/by-name/para       /misc        emmc   defaults                                       defaults

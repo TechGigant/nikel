@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Derived from the Android Open Source Project (frameworks/base).
+     SPDX-License-Identifier: Apache-2.0 -->
+<!-- AOSP's launch_task_behind_source without its <scale> elements: a scaled window cannot be put on a display
+     plane on this hardware and is then composed by the GPU. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+     android:background="#ff000000" android:shareInterpolator="false" android:zAdjustment="normal">
+
+    <alpha android:fromAlpha="1.0" android:toAlpha="0.6"
+        android:fillEnabled="true" android:fillBefore="true" android:fillAfter="true"
+        android:interpolator="@*android:interpolator/linear_out_slow_in"
+        android:duration="417"/>
+
+
+    <alpha android:fromAlpha="1.0" android:toAlpha="1.6666666666"
+        android:fillEnabled="true" android:fillBefore="false" android:fillAfter="true"
+        android:interpolator="@*android:interpolator/linear"
+        android:startOffset="500"
+        android:duration="167"/>
+
+</set>

@@ -1,0 +1,118 @@
+From 6ccda7aa7043838b08348f5b85de1612f15b0085 Mon Sep 17 00:00:00 2001
+From: TechGigant <giganttech@gmail.com>
+Date: Tue, 1 Dec 2026 17:44:53 +0100
+Subject: [PATCH] LOCAL: arm64: dts: mt6797-xiaomi-nikel: fingerprint bus by
+ GPIO
+
+On a normal boot BL31 applies a device APC table that secures the SPI1
+controller (module 99) for the TEE; only a fastboot RAM-boot leaves it
+open, so the sensor was dead when the phone booted from its eMMC. The
+pins are not secured: drive the bus (SPI1 pad set B, GPIO234-237) with
+spi-gpio instead. Alias spi0 keeps the sensor at spidev0.0.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../boot/dts/mediatek/mt6797-xiaomi-nikel.dts | 66 ++++++++++++-------
+ 1 file changed, 42 insertions(+), 24 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
+index 9795c2835..04ac55a2c 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
+@@ -30,6 +30,7 @@ aliases {
+ 		dither0 = &dither0;
+ 		rdma0 = &rdma0;
+ 		dsi0 = &dsi0;
++		spi0 = &spi_fp;
+ 	};
+ 
+ 	chosen {
+@@ -1081,6 +1082,35 @@ vibrator {
+ 		max-microvolt = <2800000>;
+ 	};
+ 
++	/*
++	 * Fingerprint sensor (the firmware carries an FPC1145 and a Goodix driver;
++	 * which chip this unit has is to be read from it). Userspace access for now.
++	 * Power switch GPIO139, reset GPIO43 (low = reset), interrupt GPIO86.
++	 *
++	 * On a normal boot BL31 applies a device APC table that secures the SPI1
++	 * controller (module 99) for the TEE; only a fastboot RAM-boot leaves it
++	 * open. The pins are not secured, so the bus (SPI1 pad set B) is driven
++	 * by GPIO. Same bus number either way: the userspace stack opens spidev0.0.
++	 */
++	spi_fp: spi {
++		compatible = "spi-gpio";
++		#address-cells = <1>;
++		#size-cells = <0>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&spi_fp_pins>, <&fingerprint_pins>;
++		sck-gpios = <&pio 234 GPIO_ACTIVE_HIGH>;
++		miso-gpios = <&pio 235 GPIO_ACTIVE_HIGH>;
++		mosi-gpios = <&pio 236 GPIO_ACTIVE_HIGH>;
++		cs-gpios = <&pio 237 GPIO_ACTIVE_LOW>;
++		num-chipselects = <1>;
++
++		fingerprint@0 {
++			compatible = "xiaomi,nikel-fingerprint";
++			reg = <0>;
++			spi-max-frequency = <1000000>;
++		};
++	};
++
+ 	/*
+ 	 * Touch panel supply, a load switch or LDO enabled by GPIO58. The
+ 	 * voltage is not known; 2.8 V is the usual analog supply of the chip.
+@@ -1934,24 +1964,6 @@ da9214_buckb: BUCKB {
+ 	};
+ };
+ 
+-/*
+- * Fingerprint sensor (the firmware carries an FPC1145 and a Goodix driver;
+- * which chip this unit has is to be read from it). Userspace access for now.
+- * Power switch GPIO139, reset GPIO43 (low = reset), interrupt GPIO86.
+- */
+-&spi1 {
+-	pinctrl-names = "default";
+-	pinctrl-0 = <&spi1_pins>, <&fingerprint_pins>;
+-	mediatek,pad-select = <1>;
+-	status = "okay";
+-
+-	fingerprint@0 {
+-		compatible = "xiaomi,nikel-fingerprint";
+-		reg = <0>;
+-		spi-max-frequency = <1000000>;
+-	};
+-};
+-
+ &i2c7 {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&i2c7_pins_a>;
+@@ -2226,12 +2238,18 @@ pins-stat {
+ 		};
+ 	};
+ 
+-	spi1_pins: spi1-pins {
+-		pins-bus {
+-			pinmux = <MT6797_GPIO234__FUNC_SPI1_CLK_B>,
+-				 <MT6797_GPIO235__FUNC_SPI1_MI_B>,
+-				 <MT6797_GPIO236__FUNC_SPI1_MO_B>,
+-				 <MT6797_GPIO237__FUNC_SPI1_CS_B>;
++	spi_fp_pins: spi-fp-pins {
++		pins-out {
++			pinmux = <MT6797_GPIO234__FUNC_GPIO234>,
++				 <MT6797_GPIO236__FUNC_GPIO236>,
++				 <MT6797_GPIO237__FUNC_GPIO237>;
++			bias-disable;
++		};
++
++		pins-miso {
++			pinmux = <MT6797_GPIO235__FUNC_GPIO235>;
++			input-enable;
++			input-schmitt-enable;
+ 			bias-disable;
+ 		};
+ 	};
+-- 
+2.56.1
+

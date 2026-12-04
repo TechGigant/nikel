@@ -1,0 +1,69 @@
+# Audio HAL: only the phone's own card, which may appear late. Its mixer is set by our UCM
+# profile (audio/ucm2). mixer.init stays off although the HAL skips it for a card with a
+# profile: should the profile ever fail to load, the HAL would fall back to switching every
+# playback control of this card on at 100 %, the loudspeaker amplifier included. (USB cards then
+# keep the mixer state they come up with.)
+vendor.audio.mainline.cards=mt6797-mt6351
+vendor.audio.mainline.wait_for_cards_ms=10000
+vendor.audio.mainline.mixer.init=false
+
+# Sensors HAL: real IIO devices only, no mock sensors
+vendor.sensors.backends=iio
+
+# apexd waits this long (default 1000 ms) for the device node of each module's dm-verity device.
+# The modules are files on the SD card, activated ~50 at a time: with a cold cache the kernel's
+# first reads of each device take longer than a second, and apexd gave up on up to 15 of them
+# (boots 2 and 3, 2026-11-19; the first boot had the files in the page cache).
+apexd.config.dm_create.timeout=10000
+
+# Composer: advertise an sRGB colour mode (7) beside NATIVE. With NATIVE alone the output has
+# no dataspace, colour-space-agnostic layers (the status bar) report UNKNOWN while apps report
+# sRGB, and drm_hwcomposer composes every frame with the GPU as soon as layers differ
+# ("no per-plane colorspace support"): measured 100 % of frames flattened, no overlay plane
+# ever used. With it: 0 flattened, 2-3 planes in use, janky frames in Settings 32 % -> 12 %.
+vendor.hwc.drm.force_color_mode=7
+
+# Composer: layers that need scaling go to the GPU from the start. The display's planes cannot
+# scale, and the wallpaper is always scaled (it is larger than the screen): without this the
+# composer proposes it for a plane on every frame of the home screen, the kernel refuses
+# ("Invalid scaling of plane"), and the whole frame falls back to GPU composition. Measured on
+# the notification shade: 419 of 419 test commits failed, 75 frames missed by the compositor;
+# with it none failed, none missed, two thirds of the pixel work on planes.
+vendor.hwc.drm.scale_with_gpu=1
+
+# Bluetooth: Android's stack starts only the profiles named here (with none, only GATT runs and
+# nothing but pairing works). Classic profiles of a phone, as the emulator sets them; LE Audio
+# off (the controller is Bluetooth 4.x). HFP audio would go through BTCVSD, not HCI: not there yet.
+bluetooth.device.class_of_device=90,2,12
+bluetooth.profile.a2dp.source.enabled=true
+bluetooth.profile.avrcp.target.enabled=true
+bluetooth.profile.gatt.enabled=true
+bluetooth.profile.hfp.ag.enabled=true
+bluetooth.profile.hid.device.enabled=true
+bluetooth.profile.hid.host.enabled=true
+bluetooth.profile.map.server.enabled=true
+bluetooth.profile.mcp.server.enabled=true
+bluetooth.profile.opp.enabled=true
+bluetooth.profile.pan.nap.enabled=true
+bluetooth.profile.pan.panu.enabled=true
+bluetooth.profile.pbap.server.enabled=true
+bluetooth.profile.bap.broadcast.assist.enabled=false
+bluetooth.profile.bap.unicast.client.enabled=false
+bluetooth.profile.bas.client.enabled=false
+bluetooth.profile.ccp.server.enabled=false
+bluetooth.profile.csip.set_coordinator.enabled=false
+bluetooth.profile.hap.client.enabled=false
+bluetooth.profile.vcp.controller.enabled=false
+
+# Launcher: app windows open and close unscaled (android/patches/packages/apps/Launcher3); the
+# display planes cannot scale and a scaled window is composed by the GPU
+ro.launcher.unscaled_window_anim=true
+
+# Build.SOC_MANUFACTURER / SOC_MODEL. Without them apps guess the chip from the model name,
+# which this phone shares with the Snapdragon variant ("mido")
+ro.soc.manufacturer=Mediatek
+ro.soc.model=MT6797
+
+# The vibration motor is on or off (VIBR LDO): no strength steps, no composed primitives
+vendor.vibrator.amplitude_control=false
+vendor.vibrator.compose=false

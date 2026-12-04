@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+prebuilt_etc {
+    name: "init.nikel.rc",
+    src: "init.nikel.rc",
+    sub_dir: "init",
+    vendor: true,
+}
+
+prebuilt_etc {
+    name: "ueventd.mt6797.rc",
+    src: "ueventd.mt6797.rc",
+    vendor: true,
+}
+
+sh_binary {
+    name: "nikel-touch-link.sh",
+    src: "nikel-touch-link.sh",
+    vendor: true,
+}

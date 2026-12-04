@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0
+#
+# MediaTek BTIF driver (vendor 3.18 code) built out of tree against mainline.
+#
+# Vendor configuration for MT6797 (nikel): CONFIG_MTK_PLATFORM="mt6797",
+# CONFIG_MTK_BTIF=y, device tree (CONFIG_OF) and the common clock framework
+# (CONFIG_MTK_CLKMGR unset).  CONFIG_MTK_LM_MODE, CONFIG_MTK_GMO_RAM_OPTIMIZE
+# and CONFIG_MT_ENG_BUILD were not set either, so they stay undefined here.
+
+ccflags-y += -I$(src)/inc
+ccflags-y += -I$(src)/plat_inc
+ccflags-y += -DMTK_PLATFORM=\"mt6797\"
+ccflags-y += -include $(src)/inc/btif_compat.h
+
+obj-m += mtk_btif.o
+mtk_btif-y := mtk_btif_main.o mtk_btif_exp.o btif_dma_plat.o btif_plat.o

@@ -1,0 +1,11 @@
+# Every block device here is on the microSD card: by-name links are only made for the SD host
+# (androidboot.boot_devices=11240000.mmc), and the kernel has no eMMC controller.
+#
+# <device>                    <mount>      <type> <mount flags>                                  <fs_mgr flags>
+system                        /system      erofs  ro                                             logical,first_stage_mount
+system_ext                    /system_ext  erofs  ro                                             logical,first_stage_mount
+product                       /product     erofs  ro                                             logical,first_stage_mount
+vendor                        /vendor      erofs  ro                                             logical,first_stage_mount
+/dev/block/by-name/metadata   /metadata    ext4   noatime,nosuid,nodev,discard                   wait,check,formattable,first_stage_mount
+/dev/block/by-name/userdata   /data        f2fs   noatime,nosuid,nodev,discard,reserve_root=32768 latemount,wait,check,formattable,quota
+/dev/block/by-name/misc       /misc        emmc   defaults                                       defaults

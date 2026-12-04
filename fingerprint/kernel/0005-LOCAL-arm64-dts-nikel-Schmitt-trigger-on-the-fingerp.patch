@@ -1,0 +1,38 @@
+From d2a7935812241da335bb6556a6f8239b5c058c58 Mon Sep 17 00:00:00 2001
+From: TechGigant <giganttech@gmail.com>
+Date: Wed, 25 Nov 2026 15:23:27 +0100
+Subject: [PATCH] LOCAL: arm64: dts: nikel: Schmitt trigger on the fingerprint
+ and hall interrupt pins
+
+Without it no edge reaches the EINT block on this pin controller: the
+fingerprint line counted no interrupt although the sensor pulses it for
+every frame. The hall sensor's pin had the same omission.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
+index a08a661a1..b7f6165f0 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
+@@ -2149,6 +2149,7 @@ fingerprint_irq_pins: fingerprint-irq-pins {
+ 		pins-irq {
+ 			pinmux = <MT6797_GPIO86__FUNC_GPIO86>;
+ 			input-enable;
++			input-schmitt-enable;
+ 			bias-disable;
+ 		};
+ 	};
+@@ -2213,6 +2214,7 @@ hall_pins: hall-pins {
+ 		pins-out {
+ 			pinmux = <MT6797_GPIO91__FUNC_GPIO91>;
+ 			input-enable;
++			input-schmitt-enable;
+ 			bias-disable;
+ 		};
+ 	};
+-- 
+2.56.1
+

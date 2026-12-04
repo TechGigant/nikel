@@ -1,0 +1,36 @@
+#!/system/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# Installer run by the LineageOS recovery when this zip is sideloaded: writes the firmware
+# store (cust), Android's super (into the stock "system" partition), recovery and boot, and
+# reads each back. It writes nothing else and wipes nothing: do "Factory reset > Format
+# data" in the recovery yourself when you come from MIUI. The sizes and hashes below are
+# filled in by scripts/mk-sideload-zip.sh.
+OUT=/proc/self/fd/$2
+ZIP=$3
+B=/dev/block/by-name
+ui() { echo "ui_print $*" > "$OUT"; echo "ui_print" > "$OUT"; }
+fail() { ui "FAILED: $*"; ui "Do not restart: fix the cause and sideload again."; exit 1; }
+
+#@IMAGES@
+
+[ "$(getprop ro.product.device)" = nikel ] || { ui "This is not the nikel recovery."; exit 1; }
+for want in boot:16777216 recovery:16777216 cust:543162368 system:3221225472; do
+	p=${want%%:*}
+	[ "$(blockdev --getsize64 $B/$p 2>/dev/null)" = "${want##*:}" ] ||
+		{ ui "Partition $p is not the stock one; nothing was written."; exit 1; }
+done
+
+write() {	# partition, file in the zip, size, sha256
+	ui "writing $1"
+	unzip -p "$ZIP" "$2" | dd of=$B/$1 bs=1048576 2>/dev/null || fail "writing $1"
+	sync
+	echo 3 > /proc/sys/vm/drop_caches
+	[ "$(head -c "$3" $B/$1 | sha256sum | cut -c1-64)" = "$4" ] || fail "$1 reads back differently"
+}
+for i in $IMAGES; do
+	set -- $(echo "$i" | tr : ' ')
+	write "$1" "$2" "$3" "$4"
+done
+ui "Done. Coming from MIUI: Factory reset > Format data, then restart."
+exit 0

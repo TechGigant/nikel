@@ -1,0 +1,12 @@
+diff --git a/Android.bp b/Android.bp
+index 49694e3..316d89a 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -48,6 +48,7 @@ cc_library_static {
+         "//frameworks/av/media/libaudioclient/tests",
+         "//hardware/interfaces/audio/aidl/vts",
+         "//vendor:__subpackages__",
++        "//device/xiaomi/nikel:__subpackages__",
+     ],
+     cflags: [
+         "-Wno-#pragma-messages",

@@ -1,0 +1,61 @@
+From 20a607721441fd9b70ab25f86569e49e85d71553 Mon Sep 17 00:00:00 2001
+From: TechGigant <giganttech@gmail.com>
+Date: Wed, 25 Nov 2026 15:14:45 +0100
+Subject: [PATCH] LOCAL: arm64: dts: nikel: fingerprint sensor interrupt as a
+ wake-capable key
+
+The sensor can watch for a finger by itself and raises GPIO86. Userspace
+drives the sensor through spidev, so the line is handed to it as a key of
+the gpio-keys device (KEY_PROG4, which nothing maps): it wakes the system
+from suspend without lighting the screen.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ .../boot/dts/mediatek/mt6797-xiaomi-nikel.dts   | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
+index 313eabc7d..a08a661a1 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
+@@ -1012,7 +1012,7 @@ btif_rx@11000a80 {
+ 	gpio-keys {
+ 		compatible = "gpio-keys";
+ 		pinctrl-names = "default";
+-		pinctrl-0 = <&hall_pins>;
++		pinctrl-0 = <&hall_pins>, <&fingerprint_irq_pins>;
+ 
+ 		/* Hall sensor for a flip cover: low while a magnet is near */
+ 		switch-lid {
+@@ -1023,6 +1023,18 @@ switch-lid {
+ 			debounce-interval = <32>;
+ 			wakeup-source;
+ 		};
++
++		/*
++		 * Interrupt line of the fingerprint sensor: high from a finger-detect event
++		 * until userspace, which talks to the sensor through spidev, acknowledges it.
++		 * A key nothing maps, so it wakes the system but not the screen.
++		 */
++		key-fingerprint {
++			label = "Fingerprint sensor event";
++			gpios = <&pio 86 GPIO_ACTIVE_HIGH>;
++			linux,code = <KEY_PROG4>;
++			wakeup-source;
++		};
+ 	};
+ 
+ 	leds {
+@@ -2131,6 +2143,9 @@ pins-reset {
+ 			output-high;
+ 		};
+ 
++	};
++
++	fingerprint_irq_pins: fingerprint-irq-pins {
+ 		pins-irq {
+ 			pinmux = <MT6797_GPIO86__FUNC_GPIO86>;
+ 			input-enable;
+-- 
+2.56.1
+

@@ -1,0 +1,3 @@
+# Our fingerprint service and the sensor it drives through spidev
+/vendor/bin/hw/android\.hardware\.biometrics\.fingerprint-service\.nikel    u:object_r:hal_fingerprint_default_exec:s0
+/dev/spidev0\.0                                                              u:object_r:fingerprint_spi_device:s0

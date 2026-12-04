@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: Apache-2.0
+// The camera provider for the two MT6797 camera nodes: AOSP's external camera
+// provider (hardware/interfaces/camera/{device,provider}/default) with the
+// changes listed in README.md.
+
+cc_defaults {
+    name: "nikel_camera_defaults",
+    defaults: [
+        "android.hardware.graphics.common-ndk_shared",
+        "hidl_defaults",
+    ],
+    vendor: true,
+    shared_libs: [
+        "android.hardware.camera.common-V1-ndk",
+        "android.hardware.camera.device-V1-ndk",
+        "android.hardware.camera.provider-V1-ndk",
+        "android.hardware.graphics.allocator-V2-ndk",
+        "android.hardware.graphics.mapper@2.0",
+        "android.hardware.graphics.mapper@3.0",
+        "android.hardware.graphics.mapper@4.0",
+        "android.hidl.allocator@1.0",
+        "android.hidl.memory@1.0",
+        "libbinder_ndk",
+        "libcamera_metadata",
+        "libcutils",
+        "libexif",
+        "libfmq",
+        "libgralloctypes",
+        "libhardware",
+        "libhidlbase",
+        "libhidlmemory",
+        "libjpeg",
+        "liblog",
+        "libsync",
+        "libtinyxml2",
+        "libutils",
+        "libui",
+        "libyuv",
+    ],
+    static_libs: [
+        "android.hardware.camera.common@1.0-helper",
+        "libaidlcommonsupport",
+    ],
+    header_libs: [
+        "media_plugin_headers",
+    ],
+    local_include_dirs: [
+        "device",
+        "provider",
+    ],
+}
+
+cc_binary {
+    name: "android.hardware.camera.provider-V1-nikel-service",
+    defaults: ["nikel_camera_defaults"],
+    relative_install_path: "hw",
+    compile_multilib: "first",
+    srcs: [
+        "device/ExternalCameraDevice.cpp",
+        "device/ExternalCameraDeviceSession.cpp",
+        "device/ExternalCameraOfflineSession.cpp",
+        "device/ExternalCameraUtils.cpp",
+        "device/convert.cpp",
+        "provider/ExternalCameraProvider.cpp",
+        "provider/external-service.cpp",
+    ],
+    init_rc: ["android.hardware.camera.provider-V1-nikel-service.rc"],
+    vintf_fragments: ["manifest_nikel_camera.xml"],
+}
+
+prebuilt_etc {
+    name: "nikel_camera_config.xml",
+    src: "nikel_camera_config.xml",
+    filename_from_src: true,
+    vendor: true,
+}

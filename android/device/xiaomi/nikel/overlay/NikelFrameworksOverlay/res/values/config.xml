@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- The panel runs at 63 Hz. With the default of 60 the compositor settles on half the
+         panel rate; 0 lets it use the display's own mode. -->
+    <integer name="config_defaultRefreshRate">0</integer>
+
+    <!-- Headphone plug detection: the sound card's jack is an input device ("mt6797-mt6351
+         Headphone Jack", SW_HEADPHONE_INSERT); there is no Android switch class device -->
+    <bool name="config_useDevInputEventForAudioJack">true</bool>
+
+    <!-- Automatic brightness from the LTR-579. The table is a first guess (lux thresholds and
+         backlight values 0-255 of a typical phone LCD), not the stock one. -->
+    <bool name="config_automatic_brightness_available">true</bool>
+    <integer-array name="config_autoBrightnessLevels">
+        <item>2</item>
+        <item>10</item>
+        <item>30</item>
+        <item>60</item>
+        <item>100</item>
+        <item>200</item>
+        <item>400</item>
+        <item>800</item>
+        <item>1500</item>
+        <item>3000</item>
+        <item>6000</item>
+        <item>12000</item>
+    </integer-array>
+    <integer-array name="config_autoBrightnessLcdBacklightValues">
+        <item>6</item>
+        <item>12</item>
+        <item>22</item>
+        <item>34</item>
+        <item>46</item>
+        <item>62</item>
+        <item>84</item>
+        <item>110</item>
+        <item>140</item>
+        <item>175</item>
+        <item>210</item>
+        <item>240</item>
+        <item>255</item>
+    </integer-array>
+
+    <!-- Hall sensor (gpio-keys SW_LID) for a flip cover -->
+    <bool name="config_lidControlsSleep">true</bool>
+
+    <!-- Double-tap gesture of all three touch controllers (KEY_WAKEUP), switched by the power HAL -->
+    <bool name="config_supportDoubleTapWake">true</bool>
+
+    <!-- No wallpaper zoom: the display planes cannot scale, so a zoomed wallpaper is composed
+         by the GPU, full screen, on every frame of a shade or drawer animation (the drawer:
+         33 % janky frames, 45 missed). Unscaled it stays on a plane. -->
+    <item name="config_wallpaperMaxScale" format="float" type="dimen">1</item>
+</resources>

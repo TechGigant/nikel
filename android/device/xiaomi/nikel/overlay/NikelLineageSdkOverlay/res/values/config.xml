@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Home, Back and the left key (sent as app switch) below the screen, volume keys:
+         1 + 2 + 16 + 64 -->
+    <integer name="config_deviceHardwareKeys">83</integer>
+
+    <!-- One RGB LED (three PMIC current sinks) used for notifications and the battery, with
+         blinking: RGB notification 1 + RGB battery 2 + pulsating 8 + battery light 64 -->
+    <integer name="config_deviceLightCapabilities">75</integer>
+
+    <!-- The key backlight is one GPIO: on or off -->
+    <integer name="config_deviceSupportsButtonBrightnessControl">1</integer>
+</resources>

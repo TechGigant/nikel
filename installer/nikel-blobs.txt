@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Files nikel-extract takes from Xiaomi's ROM for the Redmi Note 4 MTK (nikel).
+# Made from MIUI V10.2.1.0.MBFMIXM (global, Android 6.0); the fastboot ROM and the
+# recovery ROM of that version give the same files.
+#
+# name  source  where  size  sha256
+#   system   path inside the system image
+#   boot     appended-dtb: the device tree that follows the kernel in boot.img
+#   derived  computed from another file: camera tuning of one sensor ID
+#            (0x30c7 rear, 0x5e84 front: the O-film modules) for the mt6797-cam driver
+# libcameracustom.so is only read; it is not copied to the output.
+
+@rom V10.2.1.0.MBFMIXM
+
+WMT_SOC.cfg              system   /etc/firmware/WMT_SOC.cfg                  80  f4a59b622a4e0c1470e475ce33f3edae43b27f1fbdeba54dc7cf07503d132880
+ROMv3_patch_1_0_hdr.bin  system   /etc/firmware/ROMv3_patch_1_0_hdr.bin   211572  5eb9b346eda01ce4cc19064824a786964aeb0b35e4edf7ca44d2892973b19685
+ROMv3_patch_1_1_hdr.bin  system   /etc/firmware/ROMv3_patch_1_1_hdr.bin    46472  17068936cf0db224cdd09f1fba1ce98fdf24b383aa3cf7fda10b246a4e24b179
+WIFI_RAM_CODE_6797       system   /etc/firmware/WIFI_RAM_CODE_6797       399216  9f7080529a4f75aa394edf60d609d682914484db06e4bf5d7d9a5e2b8ef00c0f
+pcm_suspend.bin          system   /etc/firmware/pcm_suspend.bin            7378  d6e8a0b8851e78e95891c995605ffbf210eade56583b14cf6b4a67e7d770f4e0
+libcameracustom.so       system   /lib64/libcameracustom.so            20917768  34fbcb27374d32bef2b3230ebd6c32568c1453d8e475f5ba54f7b0c5fd154905
+stock.dtb                boot     appended-dtb                           131649  4da7cd34fc2aca58b07cef23a81706066ff7687b4644ff52ca0251bae38ccc90
+mt6797-cam-rear.bin      derived  libcameracustom.so:0x30c7                1536  6ddae88153e069fd7c35594029be62cb2dc648ccdefa65086b68cdffd56db7cc
+mt6797-cam-front.bin     derived  libcameracustom.so:0x5e84                1536  0841241ada910c099e136b7c4a688ac19dc8c396645240bc37c8434312fcce8e

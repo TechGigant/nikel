@@ -1,0 +1,53 @@
+diff --git a/android/device/xiaomi/nikel/BoardConfig.mk b/android/device/xiaomi/nikel/BoardConfig.mk
+index c0912ad..1066657 100644
+--- a/android/device/xiaomi/nikel/BoardConfig.mk
++++ b/android/device/xiaomi/nikel/BoardConfig.mk
+@@ -82,7 +82,8 @@ BOARD_KERNEL_CMDLINE := \
+     console=tty0 loglevel=4 \
+     maxcpus=10 \
+     cpuidle.off=1 \
+-    mem_sleep_default=deep
++    mem_sleep_default=deep \
++    spidev.bufsiz=16384
+ 
+ # The vendor Wi-Fi/Bluetooth stack as out-of-tree modules (vendor-modules-gpl/,
+ # built by scripts/build-android-modules.sh for exactly this kernel; android-sync.sh puts them
+@@ -149,3 +150,6 @@ TARGET_VENDOR_PROP += $(DEVICE_PATH)/vendor.prop
+ # still stock (preloader, LK, ATF, TEE, connectivity firmware), from MIUI V10.2.1.0.MBFMIXM.
+ # The common layer would claim the platform's current level for it.
+ VENDOR_SECURITY_PATCH := 2018-08-01
++
++# SELinux rules of our own services (the system still runs permissive: androidboot.selinux)
++BOARD_VENDOR_SEPOLICY_DIRS += device/xiaomi/nikel/sepolicy/vendor
+diff --git a/android/device/xiaomi/nikel/device.mk b/android/device/xiaomi/nikel/device.mk
+index 608df22..6ae6710 100644
+--- a/android/device/xiaomi/nikel/device.mk
++++ b/android/device/xiaomi/nikel/device.mk
+@@ -83,6 +83,13 @@ PRODUCT_COPY_FILES += \
+     frameworks/native/data/etc/android.hardware.camera.front.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.front.xml \
+     frameworks/native/data/etc/android.hardware.camera.flash-autofocus.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.flash-autofocus.xml
+ 
++# Fingerprint: our own service for the Goodix GF3208 (fingerprint/), class WEAK
++PRODUCT_PACKAGES += \
++    android.hardware.biometrics.fingerprint-service.nikel \
++    nfp_tool
++PRODUCT_COPY_FILES += \
++    frameworks/native/data/etc/android.hardware.fingerprint.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.fingerprint.xml
++
+ # Firmware is not part of the build: the drivers get it from the store in cust and from the
+ # phone's nvdata (init/init.nikel.rc, init/ueventd.mt6797.rc). A development build can bake it in instead:
+ # NIKEL_BAKE=1 scripts/android-sync.sh fills firmware/ and nvram/ in the LineageOS tree's copy.
+diff --git a/android/device/xiaomi/nikel/init/init.nikel.rc b/android/device/xiaomi/nikel/init/init.nikel.rc
+index bf42c1b..e6e9551 100644
+--- a/android/device/xiaomi/nikel/init/init.nikel.rc
++++ b/android/device/xiaomi/nikel/init/init.nikel.rc
+@@ -48,6 +48,9 @@ on post-fs
+ on boot
+     # nodes the power HAL writes (power/powerhint.json)
+     chown system system /sys/devices/platform/nikel-ts-prober/touchscreen/double_tap_wake
++    # fingerprint sensor, read by our fingerprint service (user system)
++    chown system system /dev/spidev0.0
++    chmod 0660 /dev/spidev0.0
+     chown system system /sys/class/devfreq/13040000.gpu/min_freq
+ 
+ # Wi-Fi: there is no vendor Wi-Fi HAL to power the chip's Wi-Fi when the framework starts it.

@@ -1,0 +1,216 @@
+From 81eb180799fe85348ad18f0b309d60129d34b463 Mon Sep 17 00:00:00 2001
+From: TechGigant <giganttech@gmail.com>
+Date: Tue, 1 Dec 2026 18:12:02 +0100
+Subject: [PATCH] LOCAL: nikel: remove the fingerprint sensor
+
+Fingerprint support is dropped for now: on a normal boot BL31 secures
+the SPI1 controller for the TEE, and the bit-banged bus is too slow to
+be usable. Removes the sensor's bus, pins and interrupt key (whose
+interrupt storm blocked the power key on an eMMC boot), the spidev
+buffer size on the command lines, and the local spidev changes (the
+compatible and major 154). The SoC's spi1 node stays.
+
+The work is kept in the main repository's fingerprint/ folder.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../mt6797-xiaomi-nikel-android-emmc.dts      |  2 +-
+ .../mediatek/mt6797-xiaomi-nikel-android.dtsi |  2 +-
+ .../mt6797-xiaomi-nikel-recovery-emmc.dts     |  2 +-
+ .../boot/dts/mediatek/mt6797-xiaomi-nikel.dts | 84 +------------------
+ drivers/spi/spidev.c                          |  3 +-
+ 5 files changed, 5 insertions(+), 88 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-android-emmc.dts b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-android-emmc.dts
+index bbf18ef0d..222ac3ba5 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-android-emmc.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-android-emmc.dts
+@@ -9,7 +9,7 @@
+ 
+ / {
+ 	chosen {
+-		bootargs = "firmware_class.path=/vendor/firmware/ log_buf_len=4M loop.max_part=7 printk.devkmsg=on rw vt.global_cursor_default=0 androidboot.init_fatal_reboot_target=recovery androidboot.boot_devices=11230000.mmc androidboot.super_partition=system androidboot.fstab_suffix=nikel androidboot.selinux=permissive androidboot.verifiedbootstate=orange console=tty0 loglevel=4 maxcpus=10 cpuidle.off=1 mem_sleep_default=deep spidev.bufsiz=16384 panic=10";
++		bootargs = "firmware_class.path=/vendor/firmware/ log_buf_len=4M loop.max_part=7 printk.devkmsg=on rw vt.global_cursor_default=0 androidboot.init_fatal_reboot_target=recovery androidboot.boot_devices=11230000.mmc androidboot.super_partition=system androidboot.fstab_suffix=nikel androidboot.selinux=permissive androidboot.verifiedbootstate=orange console=tty0 loglevel=4 maxcpus=10 cpuidle.off=1 mem_sleep_default=deep panic=10";
+ 	};
+ };
+ 
+diff --git a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-android.dtsi b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-android.dtsi
+index 237cb588d..330905817 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-android.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-android.dtsi
+@@ -15,7 +15,7 @@ / {
+ 	 * BOARD_KERNEL_CMDLINE.
+ 	 */
+ 	chosen {
+-		bootargs = "firmware_class.path=/vendor/firmware/ log_buf_len=4M loop.max_part=7 printk.devkmsg=on rw vt.global_cursor_default=0 androidboot.init_fatal_reboot_target=recovery androidboot.boot_devices=11240000.mmc androidboot.fstab_suffix=nikel androidboot.selinux=permissive androidboot.verifiedbootstate=orange console=tty0 loglevel=4 maxcpus=10 cpuidle.off=1 mem_sleep_default=deep spidev.bufsiz=16384 panic=10";
++		bootargs = "firmware_class.path=/vendor/firmware/ log_buf_len=4M loop.max_part=7 printk.devkmsg=on rw vt.global_cursor_default=0 androidboot.init_fatal_reboot_target=recovery androidboot.boot_devices=11240000.mmc androidboot.fstab_suffix=nikel androidboot.selinux=permissive androidboot.verifiedbootstate=orange console=tty0 loglevel=4 maxcpus=10 cpuidle.off=1 mem_sleep_default=deep panic=10";
+ 	};
+ 
+ 	reserved-memory {
+diff --git a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-recovery-emmc.dts b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-recovery-emmc.dts
+index f4df1957f..b9dfb72f0 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-recovery-emmc.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel-recovery-emmc.dts
+@@ -14,7 +14,7 @@ / {
+ 	 * Android's do in its own variant. Eight cores: the A72 pair stays off.
+ 	 */
+ 	chosen {
+-		bootargs = "firmware_class.path=/vendor/firmware/ log_buf_len=4M loop.max_part=7 printk.devkmsg=on rw vt.global_cursor_default=0 androidboot.init_fatal_reboot_target=recovery androidboot.boot_devices=11230000.mmc androidboot.super_partition=system androidboot.fstab_suffix=nikel androidboot.selinux=permissive androidboot.verifiedbootstate=orange console=tty0 loglevel=4 maxcpus=8 nr_cpus=8 mt6797_big_cluster.auto_online=0 cpuidle.off=1 mem_sleep_default=deep spidev.bufsiz=16384 panic=10";
++		bootargs = "firmware_class.path=/vendor/firmware/ log_buf_len=4M loop.max_part=7 printk.devkmsg=on rw vt.global_cursor_default=0 androidboot.init_fatal_reboot_target=recovery androidboot.boot_devices=11230000.mmc androidboot.super_partition=system androidboot.fstab_suffix=nikel androidboot.selinux=permissive androidboot.verifiedbootstate=orange console=tty0 loglevel=4 maxcpus=8 nr_cpus=8 mt6797_big_cluster.auto_online=0 cpuidle.off=1 mem_sleep_default=deep panic=10";
+ 	};
+ 
+ 	reserved-memory {
+diff --git a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
+index 04ac55a2c..09037f85e 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
+@@ -30,7 +30,6 @@ aliases {
+ 		dither0 = &dither0;
+ 		rdma0 = &rdma0;
+ 		dsi0 = &dsi0;
+-		spi0 = &spi_fp;
+ 	};
+ 
+ 	chosen {
+@@ -1023,7 +1022,7 @@ btif_rx@11000a80 {
+ 	gpio-keys {
+ 		compatible = "gpio-keys";
+ 		pinctrl-names = "default";
+-		pinctrl-0 = <&hall_pins>, <&fingerprint_irq_pins>;
++		pinctrl-0 = <&hall_pins>;
+ 
+ 		/* Hall sensor for a flip cover: low while a magnet is near */
+ 		switch-lid {
+@@ -1034,20 +1033,6 @@ switch-lid {
+ 			debounce-interval = <32>;
+ 			wakeup-source;
+ 		};
+-
+-		/*
+-		 * Interrupt line of the fingerprint sensor: high from a finger-detect event
+-		 * until userspace, which talks to the sensor through spidev, acknowledges it.
+-		 * A key nothing maps, so it wakes the system but not the screen. By interrupt
+-		 * (EINT9 = GPIO86), rising edge only: as a GPIO key, with both edges and
+-		 * the debounce, no event ever arrived.
+-		 */
+-		key-fingerprint {
+-			label = "Fingerprint sensor event";
+-			interrupts-extended = <&pio 9 IRQ_TYPE_EDGE_RISING>;
+-			linux,code = <KEY_PROG4>;
+-			wakeup-source;
+-		};
+ 	};
+ 
+ 	leds {
+@@ -1082,35 +1067,6 @@ vibrator {
+ 		max-microvolt = <2800000>;
+ 	};
+ 
+-	/*
+-	 * Fingerprint sensor (the firmware carries an FPC1145 and a Goodix driver;
+-	 * which chip this unit has is to be read from it). Userspace access for now.
+-	 * Power switch GPIO139, reset GPIO43 (low = reset), interrupt GPIO86.
+-	 *
+-	 * On a normal boot BL31 applies a device APC table that secures the SPI1
+-	 * controller (module 99) for the TEE; only a fastboot RAM-boot leaves it
+-	 * open. The pins are not secured, so the bus (SPI1 pad set B) is driven
+-	 * by GPIO. Same bus number either way: the userspace stack opens spidev0.0.
+-	 */
+-	spi_fp: spi {
+-		compatible = "spi-gpio";
+-		#address-cells = <1>;
+-		#size-cells = <0>;
+-		pinctrl-names = "default";
+-		pinctrl-0 = <&spi_fp_pins>, <&fingerprint_pins>;
+-		sck-gpios = <&pio 234 GPIO_ACTIVE_HIGH>;
+-		miso-gpios = <&pio 235 GPIO_ACTIVE_HIGH>;
+-		mosi-gpios = <&pio 236 GPIO_ACTIVE_HIGH>;
+-		cs-gpios = <&pio 237 GPIO_ACTIVE_LOW>;
+-		num-chipselects = <1>;
+-
+-		fingerprint@0 {
+-			compatible = "xiaomi,nikel-fingerprint";
+-			reg = <0>;
+-			spi-max-frequency = <1000000>;
+-		};
+-	};
+-
+ 	/*
+ 	 * Touch panel supply, a load switch or LDO enabled by GPIO58. The
+ 	 * voltage is not known; 2.8 V is the usual analog supply of the chip.
+@@ -2238,35 +2194,6 @@ pins-stat {
+ 		};
+ 	};
+ 
+-	spi_fp_pins: spi-fp-pins {
+-		pins-out {
+-			pinmux = <MT6797_GPIO234__FUNC_GPIO234>,
+-				 <MT6797_GPIO236__FUNC_GPIO236>,
+-				 <MT6797_GPIO237__FUNC_GPIO237>;
+-			bias-disable;
+-		};
+-
+-		pins-miso {
+-			pinmux = <MT6797_GPIO235__FUNC_GPIO235>;
+-			input-enable;
+-			input-schmitt-enable;
+-			bias-disable;
+-		};
+-	};
+-
+-	fingerprint_pins: fingerprint-pins {
+-		pins-power {
+-			pinmux = <MT6797_GPIO139__FUNC_GPIO139>;
+-			output-high;
+-		};
+-
+-		pins-reset {
+-			pinmux = <MT6797_GPIO43__FUNC_GPIO43>;
+-			output-high;
+-		};
+-
+-	};
+-
+ 	gps_lna_off_pins: gps-lna-off-pins {
+ 		pins-lna {
+ 			pinmux = <MT6797_GPIO141__FUNC_GPIO141>;
+@@ -2283,15 +2210,6 @@ pins-lna {
+ 		};
+ 	};
+ 
+-	fingerprint_irq_pins: fingerprint-irq-pins {
+-		pins-irq {
+-			pinmux = <MT6797_GPIO86__FUNC_GPIO86>;
+-			input-enable;
+-			input-schmitt-enable;
+-			bias-disable;
+-		};
+-	};
+-
+ 	flash_pins: flash-pins {
+ 		pins-enable {
+ 			pinmux = <MT6797_GPIO140__FUNC_GPIO140>;
+diff --git a/drivers/spi/spidev.c b/drivers/spi/spidev.c
+index d0f7af9ce..15d2aaeb0 100644
+--- a/drivers/spi/spidev.c
++++ b/drivers/spi/spidev.c
+@@ -39,7 +39,7 @@
+  * nodes, since there is no fixed association of minor numbers with any
+  * particular SPI bus or device.
+  */
+-#define SPIDEV_MAJOR			154	/* LOCAL: 153 is taken by the vendor Wi-Fi character device */
++#define SPIDEV_MAJOR			153	/* assigned */
+ #define N_SPI_MINORS			32	/* ... up to 256 */
+ 
+ static DECLARE_BITMAP(minors, N_SPI_MINORS);
+@@ -733,7 +733,6 @@ static const struct of_device_id spidev_dt_ids[] = {
+ 	{ .compatible = "rohm,dh2228fv", .data = &spidev_of_check },
+ 	{ .compatible = "semtech,sx1301", .data = &spidev_of_check },
+ 	{ .compatible = "silabs,em3581", .data = &spidev_of_check },
+-	{ .compatible = "xiaomi,nikel-fingerprint", .data = &spidev_of_check },	/* LOCAL, for identification */
+ 	{ .compatible = "silabs,si3210", .data = &spidev_of_check },
+ 	{},
+ };
+-- 
+2.56.1
+

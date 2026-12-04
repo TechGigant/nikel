@@ -1,0 +1,120 @@
+From 0dfc266d28be97d506d5742ab63c5c590dcd65db Mon Sep 17 00:00:00 2001
+From: TechGigant <giganttech@gmail.com>
+Date: Sun, 15 Nov 2026 15:01:02 +0100
+Subject: [PATCH] LOCAL: arm64: dts: mt6797/nikel: SPI1 and the fingerprint
+ sensor as a userspace SPI device
+
+For identifying the chip. Pins, power and reset GPIOs from the firmware's
+device tree.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ .../boot/dts/mediatek/mt6797-xiaomi-nikel.dts | 46 +++++++++++++++++++
+ arch/arm64/boot/dts/mediatek/mt6797.dtsi      | 14 ++++++
+ drivers/spi/spidev.c                          |  1 +
+ 3 files changed, 61 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
+index c8fb5ea59..5118142c3 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
+@@ -1542,6 +1542,24 @@ da9214_buckb: BUCKB {
+ 	};
+ };
+ 
++/*
++ * Fingerprint sensor (the firmware carries an FPC1145 and a Goodix driver;
++ * which chip this unit has is to be read from it). Userspace access for now.
++ * Power switch GPIO139, reset GPIO43 (low = reset), interrupt GPIO86.
++ */
++&spi1 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&spi1_pins>, <&fingerprint_pins>;
++	mediatek,pad-select = <1>;
++	status = "okay";
++
++	fingerprint@0 {
++		compatible = "xiaomi,nikel-fingerprint";
++		reg = <0>;
++		spi-max-frequency = <1000000>;
++	};
++};
++
+ &i2c7 {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&i2c7_pins_a>;
+@@ -1754,6 +1772,34 @@ &afe {
+ };
+ 
+ &pio {
++	spi1_pins: spi1-pins {
++		pins-bus {
++			pinmux = <MT6797_GPIO234__FUNC_SPI1_CLK_B>,
++				 <MT6797_GPIO235__FUNC_SPI1_MI_B>,
++				 <MT6797_GPIO236__FUNC_SPI1_MO_B>,
++				 <MT6797_GPIO237__FUNC_SPI1_CS_B>;
++			bias-disable;
++		};
++	};
++
++	fingerprint_pins: fingerprint-pins {
++		pins-power {
++			pinmux = <MT6797_GPIO139__FUNC_GPIO139>;
++			output-high;
++		};
++
++		pins-reset {
++			pinmux = <MT6797_GPIO43__FUNC_GPIO43>;
++			output-high;
++		};
++
++		pins-irq {
++			pinmux = <MT6797_GPIO86__FUNC_GPIO86>;
++			input-enable;
++			bias-disable;
++		};
++	};
++
+ 	flash_pins: flash-pins {
+ 		pins-enable {
+ 			pinmux = <MT6797_GPIO140__FUNC_GPIO140>;
+diff --git a/arch/arm64/boot/dts/mediatek/mt6797.dtsi b/arch/arm64/boot/dts/mediatek/mt6797.dtsi
+index fe8290cf6..8531d1a2c 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6797.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6797.dtsi
+@@ -473,6 +473,20 @@ i2c4: i2c@11011000 {
+ 		status = "disabled";
+ 	};
+ 
++	/* LOCAL: registers as on MT8183 (CFG2 timing, pad select) */
++	spi1: spi@11012000 {
++		compatible = "mediatek,mt6797-spi", "mediatek,mt8183-spi";
++		reg = <0 0x11012000 0 0x1000>;
++		interrupts = <GIC_SPI 131 IRQ_TYPE_LEVEL_LOW>;
++		clocks = <&topckgen CLK_TOP_SYSPLL3_D2>,
++			 <&topckgen CLK_TOP_MUX_SPI>,
++			 <&infrasys CLK_INFRA_SPI1>;
++		clock-names = "parent-clk", "sel-clk", "spi-clk";
++		#address-cells = <1>;
++		#size-cells = <0>;
++		status = "disabled";
++	};
++
+ 	i2c2: i2c@11013000 {
+ 		compatible = "mediatek,mt6797-i2c",
+ 			     "mediatek,mt6577-i2c";
+diff --git a/drivers/spi/spidev.c b/drivers/spi/spidev.c
+index 15d2aaeb0..ceef63813 100644
+--- a/drivers/spi/spidev.c
++++ b/drivers/spi/spidev.c
+@@ -733,6 +733,7 @@ static const struct of_device_id spidev_dt_ids[] = {
+ 	{ .compatible = "rohm,dh2228fv", .data = &spidev_of_check },
+ 	{ .compatible = "semtech,sx1301", .data = &spidev_of_check },
+ 	{ .compatible = "silabs,em3581", .data = &spidev_of_check },
++	{ .compatible = "xiaomi,nikel-fingerprint", .data = &spidev_of_check },	/* LOCAL, for identification */
+ 	{ .compatible = "silabs,si3210", .data = &spidev_of_check },
+ 	{},
+ };
+-- 
+2.56.1
+

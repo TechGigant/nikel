@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: GPL-2.0
+#
+# MediaTek WMT/STP common driver ("common_main" layout) for CONSYS_6797, built out of tree
+# against mainline as one module, mtk_wmt.ko: the cmb stub, the WMT/STP core, the MT6797
+# platform code and the Bluetooth (/dev/stpbt), GPS (/dev/stpgps) and Wi-Fi (/dev/wmtWifi)
+# character devices. It replaces the vendor Makefile hierarchy (CONFIG_MTK_COMBO=y,
+# CONFIG_MTK_COMBO_CHIP_CONSYS_6797=y, MTK_COMBO_BT/WIFI/GPS/ANT=y, no LTE IDC).
+#
+# Not built: everything for external combo chips (wmt_ic_6620/28/30/32.c, hif_sdio.c,
+# stp_sdio.c, stp_uart.c, stp_dbg_combo.c, mtk_wcn_cmb_hw.c), the other SoCs' platform
+# files and common_detect's loader interface (wmt_detect*.c, sdio_detect.c, wmt_gpio.c,
+# drv_init/). wmt_nikel.c does the loader's and the launcher's work, wmt_nikel_combo.c
+# answers the few combo references left in the shared code.
+#
+#   make -C <linux> O=<build> ARCH=arm64 LLVM=1 M=$PWD modules
+#
+# The BTIF module (../btif/common) has to be built first: its Module.symvers is used.
+
+WMT_SRC := $(src)
+WMT_BTIF_DIR := $(WMT_SRC)/../btif/common
+KBUILD_EXTRA_SYMBOLS += $(WMT_BTIF_DIR)/Module.symvers
+
+# every compatibility shim lives in this one header
+ccflags-y += -include $(WMT_SRC)/common_main/include/wmt_compat.h
+
+ccflags-y += \
+	-I$(WMT_SRC)/common_main/linux/include \
+	-I$(WMT_SRC)/common_main/platform/include \
+	-I$(WMT_SRC)/common_main/core/include \
+	-I$(WMT_SRC)/common_main/include \
+	-I$(WMT_SRC)/common_detect \
+	-I$(WMT_SRC)/common_detect/drv_init/inc \
+	-I$(WMT_BTIF_DIR)/inc
+
+# flags the vendor Makefiles derive for a built-in CONSYS_6797 configuration
+ccflags-y += -DMTK_WCN_REMOVE_KERNEL_MODULE
+ccflags-y += -DCONFIG_MTK_WCN_ARM64
+ccflags-y += -DWMT_IDC_SUPPORT=0
+ccflags-y += -DMTK_WCN_WMT_STP_EXP_SYMBOL_ABSTRACT
+ccflags-y += -DWMT_PLAT_ALPS=1
+ccflags-y += -DWMT_UART_RX_MODE_WORK=0
+ccflags-y += -DWMT_SDIO_MODE=1
+ccflags-y += -DMTK_WCN_SOC_CHIP_SUPPORT
+ccflags-y += -DWMT_CREATE_NODE_DYNAMIC=1
+ccflags-y += -DCFG_TC1_FEATURE=0
+ccflags-y += -DCONFIG_ARCH_MT6797
+ccflags-y += -DCONFIG_MTK_COMBO_BT -DCONFIG_MTK_COMBO_WIFI
+ccflags-y += -DCONFIG_MTK_COMBO_GPS -DCONFIG_MTK_COMBO_ANT
+# bt/Makefile and wlan/Makefile: device nodes created by the driver; the Wi-Fi
+# character device is initialised from wmt_nikel.c, not by its own module_init
+ccflags-y += -DCREATE_NODE_DYNAMIC=1
+ccflags-y += -DMTK_WCN_BUILT_IN_DRIVER
+
+obj-m += mtk_wmt.o
+
+mtk_wmt-y := \
+	common_detect/mtk_wcn_stub_alps.o
+
+mtk_wmt-y += \
+	common_main/core/wmt_core.o \
+	common_main/core/wmt_ctrl.o \
+	common_main/core/wmt_func.o \
+	common_main/core/wmt_ic_soc.o \
+	common_main/core/wmt_lib.o \
+	common_main/core/wmt_conf.o \
+	common_main/core/wmt_exp.o \
+	common_main/core/stp_exp.o \
+	common_main/core/stp_core.o \
+	common_main/core/psm_core.o \
+	common_main/core/btm_core.o
+
+mtk_wmt-y += \
+	common_main/linux/osal.o \
+	common_main/linux/stp_dbg.o \
+	common_main/linux/stp_dbg_soc.o \
+	common_main/linux/wmt_dbg.o \
+	common_main/linux/wmt_dev.o \
+	common_main/linux/wmt_idc.o \
+	common_main/linux/bgw_desense.o \
+	common_main/linux/stp_btif.o \
+	common_main/linux/wmt_nikel.o \
+	common_main/linux/wmt_nikel_combo.o
+
+mtk_wmt-y += \
+	common_main/platform/mt6797.o \
+	common_main/platform/wmt_plat_alps.o \
+	common_main/platform/mtk_wcn_consys_hw.o
+
+mtk_wmt-y += \
+	../bt/stp_chrdev_bt.o \
+	../wlan/wmt_chrdev_wifi.o
+
+# GPS character device (/dev/stpgps): gps/stp_chrdev_gps.c of the same SHIFT release
+# (drivers/misc/mediatek/connectivity/gps/), kept under common/gps/. The flags are
+# those of the vendor gps/Makefile for a CONSYS_* chip.
+ifneq ($(wildcard $(WMT_SRC)/gps/stp_chrdev_gps.c),)
+ccflags-y += -DWMT_NIKEL_HAVE_GPS
+CFLAGS_gps/stp_chrdev_gps.o += -DSOC_CO_CLOCK_FLAG=1 -DREMOVE_MK_NODE=0
+mtk_wmt-y += gps/stp_chrdev_gps.o
+endif

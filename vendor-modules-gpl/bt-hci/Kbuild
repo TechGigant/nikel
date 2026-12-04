@@ -1,0 +1,3 @@
+# Out-of-tree: links against the WMT/STP module's exports
+KBUILD_EXTRA_SYMBOLS += $(src)/../common/Module.symvers
+obj-m += btmtk_stp.o

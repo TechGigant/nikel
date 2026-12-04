@@ -1,0 +1,469 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Take the files our system needs out of Xiaomi's ROM for the Redmi Note 4 MTK (nikel).
+
+    nikel-extract <fastboot ROM .tgz | recovery ROM .zip> -o <outdir>
+
+Writes <outdir>/firmware/ (connectivity firmware, suspend microcode, camera tuning),
+<outdir>/stock.dtb (the device tree appended to the ROM's kernel) and <outdir>/cust.img
+(an ext4 image holding firmware/, for the phone's cust partition). Every file is checked
+against nikel-blobs.txt. Works on the local files only.
+"""
+import argparse
+import hashlib
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+import zipfile
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+import camtuning  # noqa: E402
+
+MAX_SYSTEM = 8 << 30
+MAX_BOOT = 64 << 20
+MAX_KERNEL = 128 << 20
+MAX_FILE = 64 << 20
+CHUNK = 1 << 20
+STORE_SIZE_MIB = 32
+STORE_LABEL = 'nikelstore'
+# fixed, so that the same ROM gives the same image on every PC
+STORE_UUID = '6e696b65-6c73-4f72-a500-000000000001'
+STORE_TIME = 1230768000
+# spelled out: the defaults depend on the version of e2fsprogs; no journal, it is read-only
+STORE_FEATURES = ('none,ext_attr,dir_index,filetype,extent,flex_bg,sparse_super,large_file,'
+                  'huge_file,dir_nlink,extra_isize,metadata_csum')
+SPARSE_MAGIC = 0xed26ff3a
+PIN_PATH = re.compile(r'^/[A-Za-z0-9._+-]+(/[A-Za-z0-9._+-]+)*$')
+PIN_NAME = re.compile(r'^[A-Za-z0-9._+-]+$')
+
+
+def die(msg):
+    sys.exit('nikel-extract: ' + msg)
+
+
+def note(msg):
+    print(msg, flush=True)
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def tool(name):
+    # mke2fs and debugfs are in sbin, which is not on every user's PATH
+    path = shutil.which(name, path=os.environ.get('PATH', '') + ':/usr/sbin:/sbin')
+    if not path:
+        die('%s not found (install e2fsprogs)' % name)
+    return path
+
+
+# --- pin list -------------------------------------------------------------------
+def read_pins(path):
+    rom, pins = None, []
+    for n, line in enumerate(open(path, encoding='utf-8'), 1):
+        f = line.split('#')[0].split()
+        if not f:
+            continue
+        if f[0] == '@rom' and len(f) == 2:
+            rom = f[1]
+            continue
+        if len(f) != 5 or f[1] not in ('system', 'boot', 'derived'):
+            die('%s:%d: not a pin line' % (path, n))
+        name, source, where, size, digest = f
+        ok = PIN_NAME.match(name) and size.isdigit() and re.fullmatch('[0-9a-f]{64}', digest)
+        if source == 'system':
+            ok = ok and PIN_PATH.match(where)
+        elif source == 'boot':
+            ok = ok and where == 'appended-dtb'
+        else:
+            ok = ok and re.fullmatch(r'libcameracustom\.so:0x[0-9a-f]+', where)
+        if not ok:
+            die('%s:%d: bad pin line' % (path, n))
+        pins.append(dict(name=name, source=source, where=where, size=int(size),
+                         sha256=digest))
+    if len({p['name'] for p in pins}) != len(pins):
+        die('%s: a name appears twice' % path)
+    return rom, pins
+
+
+# --- system image ---------------------------------------------------------------
+def copy_exact(src, dst, n):
+    while n:
+        buf = src.read(min(n, CHUNK))
+        if not buf:
+            die('system image is cut short')
+        dst.write(buf)
+        n -= len(buf)
+
+
+def read_exact(src, n):
+    buf = src.read(n)
+    if len(buf) != n:
+        die('system image is cut short')
+    return buf
+
+
+def unsparse(src, dst, hdr):
+    """Android sparse image -> raw image; holes stay holes."""
+    (_, major, _, file_hdr, chunk_hdr, blk, total_blks, chunks, _) = \
+        struct.unpack('<IHHHHIIII', hdr)
+    if major != 1 or file_hdr < 28 or chunk_hdr < 12 or blk % 4 or not 0 < blk <= CHUNK:
+        die('system.img: unsupported sparse image header')
+    if total_blks * blk > MAX_SYSTEM:
+        die('system.img: implausible size')
+    read_exact(src, file_hdr - 28)
+    pos = 0
+    for _ in range(chunks):
+        kind, _, nblk, total = struct.unpack('<HHII', read_exact(src, 12))
+        read_exact(src, chunk_hdr - 12)
+        data = total - chunk_hdr
+        if kind == 0xCAC4:                       # CRC32
+            read_exact(src, data)
+            continue
+        if pos + nblk > total_blks:
+            die('system.img: sparse chunks exceed the image size')
+        dst.seek(pos * blk)
+        if kind == 0xCAC1 and data == nblk * blk:        # raw
+            copy_exact(src, dst, data)
+        elif kind == 0xCAC2 and data == 4:               # fill
+            fill = read_exact(src, 4)
+            if fill != b'\0\0\0\0':
+                for _ in range(nblk):
+                    dst.write(fill * (blk // 4))
+        elif kind != 0xCAC3 or data:                     # not "don't care"
+            die('system.img: bad sparse chunk')
+        pos += nblk
+    dst.truncate(total_blks * blk)
+
+
+def write_system(src, raw, size):
+    note('unpacking the system image ...')
+    with open(raw, 'wb') as dst:
+        hdr = read_exact(src, 28)
+        if struct.unpack_from('<I', hdr)[0] == SPARSE_MAGIC:
+            unsparse(src, dst, hdr)
+        else:
+            if size > MAX_SYSTEM:
+                die('system.img: implausible size')
+            dst.write(hdr)
+            copy_exact(src, dst, size - 28)
+
+
+def transfer_ranges(text):
+    """The block ranges system.new.dat fills, in order (full OTA only)."""
+    lines = text.splitlines()
+    try:
+        version = int(lines[0])
+        out = []
+        for ln in lines[4 if version >= 2 else 2:]:
+            if not ln.strip():
+                continue
+            op, arg = ln.split(' ', 1)
+            if op not in ('new', 'zero', 'erase'):
+                die('system.transfer.list: command "%s" (not a full ROM?)' % op)
+            v = [int(x) for x in arg.split(',')]
+            if v[0] != len(v) - 1 or v[0] % 2:
+                raise ValueError(ln)
+            for i in range(1, len(v), 2):
+                if not 0 <= v[i] < v[i + 1] <= MAX_SYSTEM // 4096:
+                    raise ValueError(ln)
+                if op == 'new':
+                    out.append((v[i], v[i + 1]))
+        return out
+    except (ValueError, IndexError):
+        die('system.transfer.list: cannot parse')
+
+
+def write_system_dat(src, raw, ranges):
+    note('unpacking the system image ...')
+    with open(raw, 'wb') as dst:
+        for b, e in ranges:
+            dst.seek(b * 4096)
+            copy_exact(src, dst, (e - b) * 4096)
+        dst.truncate(max(dst.seek(0, 2), max(e for _, e in ranges) * 4096))
+
+
+def brotli_stream(src):
+    exe = shutil.which('brotli')
+    if not exe:
+        die('this ROM has a compressed system.new.dat.br: install the "brotli" program')
+    p = subprocess.Popen([exe, '-dc'], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+    def feed():
+        try:
+            shutil.copyfileobj(src, p.stdin, CHUNK)
+        except BrokenPipeError:
+            pass
+        finally:
+            p.stdin.close()
+    threading.Thread(target=feed, daemon=True).start()
+    return p.stdout
+
+
+# --- ROM archives ---------------------------------------------------------------
+# Archive members are only ever read as streams and matched by name; no member name is
+# used as a path on this PC.
+def from_fastboot(rom, raw):
+    boot, have_system = None, False
+    try:
+        with tarfile.open(rom, 'r|*') as tar:
+            for m in tar:
+                parts = m.name.split('/')
+                if not m.isreg() or len(parts) < 2 or parts[-2] != 'images':
+                    continue
+                if parts[-1] == 'boot.img' and boot is None:
+                    if m.size > MAX_BOOT:
+                        die('boot.img: implausible size')
+                    boot = tar.extractfile(m).read()
+                elif parts[-1] == 'system.img' and not have_system:
+                    write_system(tar.extractfile(m), raw, m.size)
+                    have_system = True
+                if boot is not None and have_system:
+                    break
+    except (tarfile.TarError, EOFError, zlib.error, OSError) as e:
+        die('%s: %s' % (rom, e))
+    if boot is None or not have_system:
+        die('%s: no images/boot.img and images/system.img inside' % rom)
+    return boot
+
+
+def from_recovery(rom, raw):
+    try:
+        with zipfile.ZipFile(rom) as z:
+            names = set(z.namelist())
+            for need in ('boot.img', 'system.transfer.list'):
+                if need not in names:
+                    die('%s: no %s inside' % (rom, need))
+                if z.getinfo(need).file_size > MAX_BOOT:
+                    die('%s: implausible size' % need)
+            boot = z.read('boot.img')
+            ranges = transfer_ranges(z.read('system.transfer.list').decode('ascii', 'replace'))
+            if not ranges:
+                die('system.transfer.list: no data')
+            if 'system.new.dat' in names:
+                with z.open('system.new.dat') as src:
+                    write_system_dat(src, raw, ranges)
+            elif 'system.new.dat.br' in names:
+                with z.open('system.new.dat.br') as src:
+                    write_system_dat(brotli_stream(src), raw, ranges)
+            else:
+                die('%s: no system.new.dat inside' % rom)
+    except (zipfile.BadZipFile, zlib.error, OSError) as e:
+        die('%s: %s' % (rom, e))
+    return boot
+
+
+# --- single files ---------------------------------------------------------------
+def appended_dtb(boot):
+    """The device tree that follows the gzip stream of the kernel in a boot image."""
+    if boot[:8] != b'ANDROID!' or len(boot) < 2048:
+        die('boot.img: not an Android boot image')
+    ksize, page = struct.unpack_from('<I', boot, 8)[0], struct.unpack_from('<I', boot, 36)[0]
+    kernel = boot[page:page + ksize]
+    if not page or len(kernel) != ksize:
+        die('boot.img: bad header')
+    if kernel[:4] == b'\x88\x16\x88\x58':        # MediaTek's 512-byte image header
+        kernel = kernel[512:]
+    if kernel[:2] != b'\x1f\x8b':
+        die('boot.img: kernel is not gzip')
+    d = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    left = MAX_KERNEL
+    try:
+        buf = kernel
+        while not d.eof:
+            if not buf:
+                die('boot.img: kernel is cut short')
+            left -= len(d.decompress(buf, CHUNK))
+            if left < 0:
+                die('boot.img: kernel too large')
+            buf = d.unconsumed_tail
+    except zlib.error as e:
+        die('boot.img: %s' % e)
+    rest = d.unused_data
+    i = rest.find(b'\xd0\x0d\xfe\xed')
+    if i < 0:
+        die('boot.img: no device tree after the kernel')
+    size = struct.unpack_from('>I', rest, i + 4)[0]
+    if size < 40 or i + size > len(rest):
+        die('boot.img: bad device tree header')
+    return rest[i:i + size]
+
+
+def dump(debugfs, raw, path):
+    """One file out of the ext4 image, without mounting it."""
+    p = subprocess.run([debugfs, '-R', 'stat ' + path, raw], capture_output=True)
+    m = re.search(rb'Type: (\w+).*?Size: (\d+)', p.stdout, re.S)
+    if p.returncode or not m:
+        return None
+    if m.group(1) != b'regular' or int(m.group(2)) > MAX_FILE:
+        die('%s in the system image: not a plain file of sane size' % path)
+    p = subprocess.run([debugfs, '-R', 'cat ' + path, raw], capture_output=True)
+    if p.returncode or len(p.stdout) != int(m.group(2)):
+        die('%s: cannot read from the system image' % path)
+    return p.stdout
+
+
+def build_props(debugfs, raw):
+    text = dump(debugfs, raw, '/build.prop')
+    if text is None:
+        die('no build.prop in the system image: not an Android system?')
+    props = {}
+    for line in text.decode('utf-8', 'replace').splitlines():
+        if '=' in line and not line.startswith('#'):
+            k, v = line.split('=', 1)
+            props[k.strip()] = re.sub(r'[^\x20-\x7e]', '?', v.strip())[:200]
+    return props
+
+
+# --- store image ----------------------------------------------------------------
+def make_store(files, source_text, work, image):
+    tree = os.path.join(work, 'store')
+    fw = os.path.join(tree, 'firmware')
+    os.makedirs(fw)
+    for name, data in list(files.items()) + [('SOURCE', source_text.encode())]:
+        with open(os.path.join(fw, name), 'wb') as f:
+            f.write(data)
+    for d, _, names in os.walk(tree):
+        for n in names:
+            os.chmod(os.path.join(d, n), 0o644)
+            os.utime(os.path.join(d, n), (STORE_TIME, STORE_TIME))
+        os.chmod(d, 0o755)
+        os.utime(d, (STORE_TIME, STORE_TIME))
+    if os.path.exists(image):
+        os.unlink(image)
+    env = dict(os.environ, E2FSPROGS_FAKE_TIME=str(STORE_TIME),
+               SOURCE_DATE_EPOCH=str(STORE_TIME))
+    p = subprocess.run([tool('mke2fs'), '-q', '-F', '-t', 'ext4', '-O', STORE_FEATURES,
+                        '-b', '4096', '-I', '256', '-m', '0', '-L', STORE_LABEL,
+                        '-U', STORE_UUID, '-E', 'hash_seed=%s,root_owner=0:0' % STORE_UUID,
+                        '-d', tree, image, '%dM' % STORE_SIZE_MIB],
+                       capture_output=True, env=env)
+    if p.returncode:
+        die('mke2fs failed: ' + p.stderr.decode(errors='replace').strip())
+    # mke2fs -d records the user who ran it as owner; the phone expects root
+    cmds = ''.join('sif /firmware%s %s 0\n' % (n, k)
+                   for n in [''] + ['/' + x for x in sorted(files) + ['SOURCE']]
+                   for k in ('uid', 'gid'))
+    p = subprocess.run([tool('debugfs'), '-w', '-f', '-', image], input=cmds.encode(),
+                       capture_output=True, env=env)
+    if p.returncode:
+        die('debugfs failed: ' + p.stderr.decode(errors='replace').strip())
+
+
+# --- main -----------------------------------------------------------------------
+def main():
+    ap = argparse.ArgumentParser(
+        description="Extract firmware and the stock device tree from Xiaomi's nikel ROM.")
+    ap.add_argument('rom', help='fastboot ROM (.tgz) or recovery ROM (.zip)')
+    ap.add_argument('-o', '--out', required=True, metavar='DIR', help='output directory')
+    ap.add_argument('--pins', default=os.path.join(HERE, 'nikel-blobs.txt'),
+                    help='pin list (default: nikel-blobs.txt next to this script)')
+    ap.add_argument('--allow-unpinned', action='store_true',
+                    help='continue with a warning when a file differs from the pin list '
+                         '(another ROM version)')
+    ap.add_argument('--keep', action='store_true',
+                    help='keep the unpacked system image and boot.img (DIR/tmp-*)')
+    a = ap.parse_args()
+
+    pinned_rom, pins = read_pins(a.pins)
+    debugfs = tool('debugfs')
+    tool('mke2fs')
+    if not os.path.isfile(a.rom):
+        die('%s: no such file' % a.rom)
+    os.makedirs(a.out, exist_ok=True)
+    work = tempfile.mkdtemp(prefix='tmp-', dir=a.out)
+    try:
+        run(a, pinned_rom, pins, debugfs, work)
+    finally:
+        if a.keep:
+            note('kept: %s' % work)
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def run(a, pinned_rom, pins, debugfs, work):
+    raw = os.path.join(work, 'system.raw')
+    if zipfile.is_zipfile(a.rom):
+        kind = 'recovery ROM'
+        boot = from_recovery(a.rom, raw)
+    elif tarfile.is_tarfile(a.rom):
+        kind = 'fastboot ROM'
+        boot = from_fastboot(a.rom, raw)
+    else:
+        die('%s: neither a tar archive (fastboot ROM) nor a zip (recovery ROM)' % a.rom)
+    if a.keep:
+        with open(os.path.join(work, 'boot.img'), 'wb') as f:
+            f.write(boot)
+
+    props = build_props(debugfs, raw)
+    version = props.get('ro.build.version.incremental', 'unknown')
+    device = props.get('ro.product.device', 'unknown')
+    note('%s: %s for "%s"' % (kind, version, device))
+    if device != 'nikel':
+        die('this ROM is for "%s", not for nikel (Redmi Note 4 with MediaTek chip)' % device)
+
+    got = {}
+    for p in pins:
+        if p['source'] == 'system':
+            got[p['name']] = dump(debugfs, raw, p['where'])
+            if got[p['name']] is None:
+                die('%s: not in the system image' % p['where'])
+        elif p['source'] == 'boot':
+            got[p['name']] = appended_dtb(boot)
+    for p in pins:
+        if p['source'] == 'derived':
+            lib, sensor = p['where'].split(':')
+            if lib not in got:
+                die('pin list: %s needs a line for %s' % (p['name'], lib))
+            try:
+                got[p['name']] = camtuning.tuning_blob(got[lib], int(sensor, 16))
+            except camtuning.TuningError as e:
+                die('%s: %s' % (p['name'], e))
+
+    bad = 0
+    for p in pins:
+        data = got[p['name']]
+        ok = len(data) == p['size'] and sha256(data) == p['sha256']
+        bad += not ok
+        note('  %-8s %-26s %9d  %s' % ('ok' if ok else 'DIFFERS', p['name'], len(data),
+                                       sha256(data)))
+    if bad:
+        msg = '%d file(s) differ from the pin list (made from %s; this ROM is %s)' % \
+            (bad, pinned_rom, version)
+        if not a.allow_unpinned:
+            die(msg + '.\nNothing was written. --allow-unpinned continues anyway; the '
+                'result is then untested.')
+        note('WARNING: ' + msg)
+
+    files = {p['name']: got[p['name']] for p in pins
+             if p['name'] not in ('stock.dtb', 'libcameracustom.so')}
+    fw = os.path.join(a.out, 'firmware')
+    os.makedirs(fw, exist_ok=True)
+    for name, data in files.items():
+        with open(os.path.join(fw, name), 'wb') as f:
+            f.write(data)
+    if 'stock.dtb' in got:
+        with open(os.path.join(a.out, 'stock.dtb'), 'wb') as f:
+            f.write(got['stock.dtb'])
+
+    source = 'rom %s\ndevice %s\nfingerprint %s\npins %s\n' % (
+        version, device, props.get('ro.build.fingerprint', 'unknown'),
+        'differ (made from %s)' % pinned_rom if bad else 'match')
+    source += ''.join('%s  %s\n' % (sha256(files[n]), n) for n in sorted(files))
+    make_store(files, source, work, os.path.join(a.out, 'cust.img'))
+    with open(os.path.join(a.out, 'SOURCE'), 'w') as f:
+        f.write(source)
+    note('written: %s/{firmware/, stock.dtb, cust.img}' % a.out.rstrip('/'))
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,62 @@
+nikel: LineageOS on mainline Linux for the Xiaomi Redmi Note 4 MTK (MT6797)
+
+The author's own code in this repository is under the Apache License, Version 2.0, unless a
+file says otherwise. The kernel (https://github.com/TechGigant/linux-nikel) and the kernel modules here
+(vendor-modules-gpl/, local-modules/spm/) are under the GNU General Public License,
+version 2. Files copied from the Android Open Source Project keep the Apache License 2.0 and
+their copyright notices.
+
+Third-party code
+================
+
+vendor-modules-gpl/
+  MediaTek's connectivity driver for the MT6797, from SHIFT's GPL kernel release:
+    https://github.com/SHIFTPHONES/android_kernel_shift_mt6797
+    branch shift-8.0-mtk, commit 4c594e5fa5648dd9a8b8ccc5d609bb523f4799b7
+  Copyright MediaTek Inc., GPL-2.0. Changed to build as out-of-tree modules against mainline
+  Linux. Added by the author, also GPL-2.0: common/common_main/linux/wmt_nikel.c,
+  common/common_main/include/wmt_compat.h, bt-hci/btmtk_stp.c.
+
+android/device/xiaomi/nikel/camera/
+  AOSP's external (V4L2) camera provider from hardware/interfaces (camera/device/default and
+  camera/provider/default). Copyright The Android Open Source Project, Apache License 2.0.
+  Changes are marked "nikel:" and listed in that directory's README.
+
+android/device/xiaomi/nikel/overlay/NikelFrameworksOverlay/res/anim/
+  21 window animations derived from AOSP's frameworks/base. Copyright The Android Open
+  Source Project, Apache License 2.0.
+
+android/patches/
+  Each patch carries the licence of the project it changes. All are by the author except
+  external/mesa/0001-..., which is Mesa merge request 46050
+  (https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/46050) by the person named in
+  its header, MIT.
+
+installer/
+  camtuning.py uses structure offsets from MediaTek's camera_custom_nvram.h and contains no
+  tuning data. nikel-blobs.txt lists names, sizes and hashes of files in Xiaomi's ROM and
+  contains none of them.
+
+gnss/, fingerprint/
+  Unfinished work, not part of the built system. Each file names its licence (Apache-2.0 or
+  BSD-2-Clause; the kernel patches GPL-2.0). No firmware or vendor code is included.
+
+Xiaomi's and MediaTek's files
+=============================
+
+This repository and the source release contain no firmware, device tree or calibration data
+of Xiaomi or MediaTek.
+
+The complete package and the sideload zip do. Their boot.img, recovery.img and cust.img
+contain, unchanged from Xiaomi's ROM MIUI V10.2.1.0.MBFMIXM:
+
+  - the stock device tree
+  - connectivity firmware: WMT_SOC.cfg, ROMv3_patch_1_0_hdr.bin, ROMv3_patch_1_1_hdr.bin,
+    WIFI_RAM_CODE_6797
+  - suspend microcode: pcm_suspend.bin
+  - two camera tuning files computed from tables in libcameracustom.so
+
+These belong to Xiaomi and MediaTek and are not covered by the licences above.
+
+The installed system is LineageOS (https://lineageos.org), built from its lineage-24.0
+branch. This is not an official LineageOS build.

@@ -1,0 +1,38 @@
+From de9fe7d7471d04651bce7bb684d18c2f40555d42 Mon Sep 17 00:00:00 2001
+From: TechGigant <giganttech@gmail.com>
+Date: Wed, 25 Nov 2026 15:39:25 +0100
+Subject: [PATCH] LOCAL: arm64: dts: nikel: fingerprint event key by interrupt,
+ rising edge
+
+As a GPIO key (both edges, 5 ms debounce through the EINT block) the key
+never produced an event under gpio-keys, although the line rises and the
+same EINT delivers interrupts when requested without debounce.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
+index b7f6165f0..352a1f9ea 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6797-xiaomi-nikel.dts
+@@ -1027,11 +1027,13 @@ switch-lid {
+ 		/*
+ 		 * Interrupt line of the fingerprint sensor: high from a finger-detect event
+ 		 * until userspace, which talks to the sensor through spidev, acknowledges it.
+-		 * A key nothing maps, so it wakes the system but not the screen.
++		 * A key nothing maps, so it wakes the system but not the screen. By interrupt
++		 * (EINT9 = GPIO86), rising edge only: as a GPIO key, with both edges and
++		 * the debounce, no event ever arrived.
+ 		 */
+ 		key-fingerprint {
+ 			label = "Fingerprint sensor event";
+-			gpios = <&pio 86 GPIO_ACTIVE_HIGH>;
++			interrupts-extended = <&pio 9 IRQ_TYPE_EDGE_RISING>;
+ 			linux,code = <KEY_PROG4>;
+ 			wakeup-source;
+ 		};
+-- 
+2.56.1
+

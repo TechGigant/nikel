@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# Started with the other HALs and kept running: keystore agrees the auth-token key with every
+# ISharedSecret instance at boot and waits for each of them.
+service vendor.fingerprint-nikel /vendor/bin/hw/android.hardware.biometrics.fingerprint-service.nikel
+    class hal
+    user system
+    group system input wakelock

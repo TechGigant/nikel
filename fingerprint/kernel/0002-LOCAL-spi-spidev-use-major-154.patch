@@ -1,0 +1,28 @@
+From fc1b4b2ce658ab5765537e38689f9d9f6921951b Mon Sep 17 00:00:00 2001
+From: TechGigant <giganttech@gmail.com>
+Date: Sun, 15 Nov 2026 15:08:19 +0100
+Subject: [PATCH] LOCAL: spi: spidev: use major 154
+
+153 is taken by the vendor Wi-Fi character device on this phone.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ drivers/spi/spidev.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/spi/spidev.c b/drivers/spi/spidev.c
+index ceef63813..d0f7af9ce 100644
+--- a/drivers/spi/spidev.c
++++ b/drivers/spi/spidev.c
+@@ -39,7 +39,7 @@
+  * nodes, since there is no fixed association of minor numbers with any
+  * particular SPI bus or device.
+  */
+-#define SPIDEV_MAJOR			153	/* assigned */
++#define SPIDEV_MAJOR			154	/* LOCAL: 153 is taken by the vendor Wi-Fi character device */
+ #define N_SPI_MINORS			32	/* ... up to 256 */
+ 
+ static DECLARE_BITMAP(minors, N_SPI_MINORS);
+-- 
+2.56.1
+

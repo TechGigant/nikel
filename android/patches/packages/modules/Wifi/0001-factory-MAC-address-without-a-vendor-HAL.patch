@@ -1,0 +1,26 @@
+diff --git a/service/java/com/android/server/wifi/WifiNative.java b/service/java/com/android/server/wifi/WifiNative.java
+index e2f6205fe5..722221eb22 100644
+--- a/service/java/com/android/server/wifi/WifiNative.java
++++ b/service/java/com/android/server/wifi/WifiNative.java
+@@ -2614,7 +2614,20 @@ public class WifiNative {
+      * @return factory MAC address, or null on a failed call or if feature is unavailable.
+      */
+     public MacAddress getStaFactoryMacAddress(@NonNull String interfaceName) {
+-        return mWifiVendorHal.getStaFactoryMacAddress(interfaceName);
++        MacAddress mac = mWifiVendorHal.getStaFactoryMacAddress(interfaceName);
++        if (mac != null || mWifiVendorHal.isVendorHalSupported()) return mac;
++        // No vendor HAL: the kernel says whether the interface still has its permanent address
++        // (addr_assign_type 0, NET_ADDR_PERM)
++        try {
++            java.nio.file.Path dir = java.nio.file.Paths.get("/sys/class/net", interfaceName);
++            String type = new String(java.nio.file.Files.readAllBytes(
++                    dir.resolve("addr_assign_type"))).trim();
++            if (!"0".equals(type)) return null;
++            return MacAddress.fromString(new String(java.nio.file.Files.readAllBytes(
++                    dir.resolve("address"))).trim());
++        } catch (java.io.IOException | IllegalArgumentException e) {
++            return null;
++        }
+     }
+ 
+     /**

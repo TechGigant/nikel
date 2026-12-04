@@ -1,0 +1,49 @@
+{
+  "Nodes": [
+    {
+      "Name": "TopAppUclampMin",
+      "Path": "/dev/cpuctl/top-app/cpu.uclamp.min",
+      "Values": ["100", "60", "25"],
+      "DefaultIndex": 2,
+      "ResetOnInit": true
+    },
+    {
+      "Name": "ForegroundUclampMin",
+      "Path": "/dev/cpuctl/foreground/cpu.uclamp.min",
+      "Values": ["40", "0"],
+      "DefaultIndex": 1,
+      "ResetOnInit": true
+    },
+    {
+      "Name": "GpuMinFreq",
+      "Path": "/sys/class/devfreq/13040000.gpu/min_freq",
+      "Values": ["520000000", "442500000", "301500000"],
+      "DefaultIndex": 2,
+      "ResetOnInit": true
+    },
+    {
+      "Name": "DoubleTapToWake",
+      "Path": "/sys/devices/platform/nikel-ts-prober/touchscreen/double_tap_wake",
+      "Values": ["1", "0"],
+      "DefaultIndex": 1,
+      "ResetOnInit": true
+    },
+    {
+      "Name": "TouchInhibit",
+      "Path": "/dev/nikel_touch_inhibited",
+      "Values": ["0", "1"],
+      "DefaultIndex": 1,
+      "ResetOnInit": false
+    }
+  ],
+  "Actions": [
+    { "PowerHint": "INTERACTION", "Node": "TopAppUclampMin", "Duration": 0, "Value": "60" },
+    { "PowerHint": "INTERACTION", "Node": "GpuMinFreq", "Duration": 0, "Value": "442500000" },
+    { "PowerHint": "LAUNCH", "Node": "TopAppUclampMin", "Duration": 5000, "Value": "100" },
+    { "PowerHint": "LAUNCH", "Node": "ForegroundUclampMin", "Duration": 5000, "Value": "40" },
+    { "PowerHint": "LAUNCH", "Node": "GpuMinFreq", "Duration": 5000, "Value": "520000000" },
+    { "PowerHint": "EXPENSIVE_RENDERING", "Node": "GpuMinFreq", "Duration": 0, "Value": "520000000" },
+    { "PowerHint": "INTERACTIVE", "Node": "TouchInhibit", "Duration": 0, "Value": "0" },
+    { "PowerHint": "DOUBLE_TAP_TO_WAKE", "Node": "DoubleTapToWake", "Duration": 0, "Value": "1" }
+  ]
+}

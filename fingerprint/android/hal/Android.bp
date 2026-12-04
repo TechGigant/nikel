@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+// Fingerprint: our own capture and matching code for the Goodix GF3208 (core/) and the AIDL
+// service on top (service/).
+
+cc_library_static {
+    name: "libnikel_fingerprint_core",
+    vendor: true,
+    srcs: [
+        "core/nfp_match.c",
+        "core/nfp_sensor.c",
+    ],
+    export_include_dirs: ["core"],
+    static_libs: ["libpffft"],
+    cflags: [
+        "-O2",
+        "-Wall",
+        "-Werror",
+    ],
+}
+
+cc_binary {
+    name: "android.hardware.biometrics.fingerprint-service.nikel",
+    vendor: true,
+    relative_install_path: "hw",
+    init_rc: ["nikel-fingerprint.rc"],
+    vintf_fragments: ["nikel-fingerprint.xml"],
+    srcs: [
+        "service/Engine.cpp",
+        "service/Session.cpp",
+        "service/TokenKey.cpp",
+        "service/main.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+    static_libs: [
+        "libnikel_fingerprint_core",
+        "libpffft",
+        "android.hardware.biometrics.common.thread",
+    ],
+    shared_libs: [
+        "android.hardware.biometrics.fingerprint-V5-ndk",
+        "android.hardware.biometrics.common-V4-ndk",
+        "android.hardware.keymaster-V4-ndk",
+        "android.hardware.security.sharedsecret-V1-ndk",
+        "libbase",
+        "libbinder_ndk",
+        "libcrypto",
+        "libkeymaster_portable",
+        "liblog",
+    ],
+}
+
+// Bring-up tool: capture, identify and benchmark from a shell (nfp_tool)
+cc_binary {
+    name: "nfp_tool",
+    vendor: true,
+    srcs: ["core/nfp_tool.c"],
+    static_libs: [
+        "libnikel_fingerprint_core",
+        "libpffft",
+    ],
+    cflags: ["-Wall"],
+}

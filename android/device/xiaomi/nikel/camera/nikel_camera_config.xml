@@ -1,0 +1,22 @@
+<ExternalCamera>
+    <Provider>
+        <ignore>
+        </ignore>
+        <!-- Camera ID = video node number + offset: /dev/video2 (rear) is 0, /dev/video3
+             (front) is 1, the IDs applications expect of built-in cameras -->
+        <CameraIdOffset>-2</CameraIdOffset>
+    </Provider>
+    <Device>
+        <!-- room for a 2104x1560 JPEG -->
+        <MaxJpegBufferSize bytes="6291456"/>
+        <NumVideoBuffers count="4"/>
+        <NumStillBuffers count="2"/>
+        <!-- The kernel delivers every size at 30 frames per second -->
+        <FpsList>
+            <Limit width="640" height="480" fpsBound="30.0"/>
+            <Limit width="1280" height="960" fpsBound="30.0"/>
+            <Limit width="1920" height="1080" fpsBound="30.0"/>
+            <Limit width="2104" height="1560" fpsBound="30.0"/>
+        </FpsList>
+    </Device>
+</ExternalCamera>
