@@ -67,7 +67,8 @@ The zip makes no backup and does not check panel or touch controller.
    `adb sideload <package>-sideload.zip`
 3. Coming from MIUI: Factory reset, Format data. Then Reboot system now.
 
-Tested on a phone that already ran this system, not straight from MIUI.
+Coming from MIUI the recovery prints a few red lines about "logical partition metadata"
+before the script starts. That is expected: MIUI's `system` partition has no such table yet.
 
 ## Updating
 

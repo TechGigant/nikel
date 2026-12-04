@@ -31,8 +31,8 @@ your data, and the installer has no restore function. The sideload zip makes no 
 ## What has been tested
 
 On the author's phone the installer has run in all three modes (`--check-only`, `--update`,
-full install on stock partitions), and the sideload zip once on a phone that already ran this
-system. Not tested: the installer on Windows beyond the first contact with the phone,
+full install on stock partitions), and the sideload zip both on a phone that already ran this
+system and straight from MIUI. Not tested: the installer on Windows beyond the first contact with the phone,
 continuing an interrupted run, and going back to a running MIUI.
 
 Do not interrupt a write or an erase. The bootloader reads part of `boot` even when it starts
