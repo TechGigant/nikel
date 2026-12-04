@@ -73,6 +73,10 @@ CMDLINE = b'bootopt=64S3,32N2,64N2'
 # The system's kernel keeps the bootloader's logo on screen and prints nothing when it finds
 # this word; --boot-messages leaves it out.
 CMDLINE_QUIET = CMDLINE + b' keepsplash'
+# The copy of the recovery that is started from RAM carries these words: the recovery then
+# runs adb, and init.recovery.nikel.rc opens it without authorisation for this one start.
+# The recovery written to the phone does not have them.
+CMDLINE_INSTALLER = CMDLINE + b' androidboot.verifiedbootstate=orange androidboot.nikel_installer=1'
 LK_GUNZIP_LIMIT = 0x1c00000     # LK's buffer for the unpacked kernel; larger hangs it
 RAMDISK_LIMIT = 0x1000000
 
@@ -455,7 +459,10 @@ def main():
             'were made by that run)')
     else:
         say('starting the recovery from RAM (nothing is written)')
-        ph.fastboot('boot', images['recovery'], timeout=120)
+        os.makedirs(a.work, exist_ok=True)
+        ramboot = os.path.join(a.work, 'recovery-installer.img')
+        set_cmdline(images['recovery'], ramboot, CMDLINE_INSTALLER)
+        ph.fastboot('boot', ramboot, timeout=120)
         ph.wait_recovery(120)
         check_phone(ph, a.experimental)
         os.makedirs(a.work, exist_ok=True)

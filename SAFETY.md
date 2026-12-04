@@ -32,8 +32,9 @@ your data, and the installer has no restore function. The sideload zip makes no 
 
 On the author's phone the installer has run in all three modes (`--check-only`, `--update`,
 full install on stock partitions), and the sideload zip both on a phone that already ran this
-system and straight from MIUI. Not tested: the installer on Windows beyond the first contact with the phone,
-continuing an interrupted run, and going back to a running MIUI.
+system and straight from MIUI. Going back to MIUI with the commands in INSTALL.md was done
+twice, and MIUI started. Not tested: the installer on Windows beyond the first contact with
+the phone, and continuing an interrupted run.
 
 Do not interrupt a write or an erase. The bootloader reads part of `boot` even when it starts
 an image from RAM, so a half-written `boot` may stop the recovery from starting that way.
@@ -44,7 +45,6 @@ Do not rely on this build for anything private.
 
 - a `userdebug` build (signed with the author's own keys, not the public test keys)
 - SELinux permissive
-- adb runs as root without asking
 - unlocked bootloader, no verified boot
 - file-based encryption with keys protected only by the lock-screen secret, in software
 - preloader, bootloader, TEE and connectivity firmware are Xiaomi's from 2018

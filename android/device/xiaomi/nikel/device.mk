@@ -54,6 +54,7 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
 # use_memfd.rc: v7.4 has no ashmem, and libcutils only uses memfd for everything when told to
 PRODUCT_PACKAGES += \
     init.nikel.rc \
+    init.recovery.nikel.rc \
     ueventd.mt6797.rc \
     nikel-touch-link.sh \
     use_memfd.rc \

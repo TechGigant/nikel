@@ -7,6 +7,13 @@ prebuilt_etc {
 }
 
 prebuilt_etc {
+    name: "init.recovery.nikel.rc",
+    src: "init.recovery.nikel.rc",
+    sub_dir: "init",
+    recovery: true,
+}
+
+prebuilt_etc {
     name: "ueventd.mt6797.rc",
     src: "ueventd.mt6797.rc",
     vendor: true,

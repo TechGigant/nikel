@@ -131,5 +131,4 @@ from the LineageOS build's host tools, and Java):
 - The modules are tied to the kernel's version string, which `setlocalversion` derives from
   the git state of `linux/`. Rebuild them after every kernel change.
 - No toolchain is pinned and the build is not bit-for-bit reproducible.
-- The preview settings are in the sources: `WITH_ADB_INSECURE := true` in `lineage_nikel.mk`,
-  `androidboot.selinux=permissive` in the kernel's device tree.
+- SELinux is permissive through `androidboot.selinux=permissive` in the kernel's device tree.

@@ -93,7 +93,8 @@ TEE, modem and logo, which this project never touched. To restore only what was 
     fastboot flash cust images/cust.img
     fastboot flash recovery images/recovery.img
     fastboot flash boot images/boot.img
-    fastboot erase userdata
-    fastboot erase cache
+    fastboot flash cache images/cache.img
+    fastboot flash userdata images/userdata.img
+    fastboot erase metadata
 
-The author wrote the four images back this way but did not start MIUI afterwards.
+The author went back this way twice, and MIUI started.

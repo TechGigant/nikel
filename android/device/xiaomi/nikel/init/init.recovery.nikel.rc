@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# The installer starts this recovery from RAM with "androidboot.nikel_installer=1" on the
+# image's command line and then works through adb with nobody at the phone. Only then is
+# adb open without authorisation and as root. A recovery started any other way (from its
+# partition, or the same image with a plain "fastboot boot") keeps adb closed until "Enable
+# ADB" is chosen in its menu.
+on init && property:ro.boot.nikel_installer=1
+    setprop ro.adb.secure.recovery 0
+    setprop service.adb.root 1
