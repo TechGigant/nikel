@@ -9,6 +9,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PKG=$(cd "$1" && pwd) OUT=$(realpath "$2")
 BIN=${LINEAGE_TREE:-$ROOT/../lineage-24/android/lineage}/out/host/linux-x86/bin
+mkdir -p "$ROOT/out"
 W=$(mktemp -d "$ROOT/out/sideload.XXXXXX")
 trap 'rm -rf "$W"' EXIT
 (cd "$PKG" && sha256sum -c --quiet SHA256SUMS)
@@ -24,10 +25,17 @@ done
 end=$("$BIN/lpdump" "$W/super.img" | awk '$4 == "linear" { e = $6 + $3 - $1 + 1; if (e > m) m = e } END { print m * 512 }')
 (( end > 1048576 && end % 4096 == 0 )) || { echo "cannot find the end of the used area" >&2; exit 1; }
 truncate -s "$end" "$W/super.img"
+super_sha=$(sha256sum "$W/super.img" | cut -c1-64)
+# Android recovery's unzip (ziptool -p) allocates the whole entry in RAM before writing to
+# stdout. Split super.img into 64 MiB chunks so sideloading fits comfortably in 3 GiB RAM.
+split -b 67108864 -d -a 2 "$W/super.img" "$W/super.img."
+rm -f "$W/super.img"
+super_parts=$(cd "$W" && ls super.img.* | paste -sd, -)
 cp "$PKG/boot.img" "$PKG/recovery.img" "$PKG/cust.img" "$W/"
 
-images=
-for e in cust:cust.img system:super.img recovery:recovery.img boot:boot.img; do
+images="cust:cust.img:$(stat -c %s "$W/cust.img"):$(sha256sum "$W/cust.img" | cut -c1-64) "
+images+="system:$super_parts:$end:$super_sha "
+for e in recovery:recovery.img boot:boot.img; do
 	f=$W/${e##*:}
 	images+="$e:$(stat -c %s "$f"):$(sha256sum "$f" | cut -c1-64) "
 done
@@ -36,7 +44,7 @@ sed "s|^#@IMAGES@\$|IMAGES=\"${images% }\"|" "$ROOT/installer/sideload/update-bi
 grep -q '^IMAGES="cust:' "$W/META-INF/com/google/android/update-binary"
 echo "# the work is done by update-binary, a shell script" > "$W/META-INF/com/google/android/updater-script"
 [ -f "$PKG/NOTICE" ] && cp "$PKG/NOTICE" "$W/"
-(cd "$W" && zip -q -r unsigned.zip META-INF cust.img super.img recovery.img boot.img $([ -f NOTICE ] && echo NOTICE))
+(cd "$W" && zip -q -r unsigned.zip META-INF cust.img super.img.* recovery.img boot.img $([ -f NOTICE ] && echo NOTICE))
 # Signed with the key the build's recovery accepts: the release key of the Android build
 # (SIGN_KEY=<path without .pk8/.x509.pem>), or AOSP's public test key for a build made without
 # keys of its own. Unsigned, the recovery would ask on the phone's screen whether to go on.

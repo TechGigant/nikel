@@ -21,11 +21,15 @@ for want in boot:16777216 recovery:16777216 cust:543162368 system:3221225472; do
 		{ ui "Partition $p is not the stock one; nothing was written."; exit 1; }
 done
 
-write() {	# partition, file in the zip, size, sha256
+write() {	# partition, comma-separated file(s) in the zip (64 MiB chunks), size, sha256
 	ui "writing $1"
-	unzip -p "$ZIP" "$2" | dd of=$B/$1 bs=1048576 2>/dev/null || fail "writing $1"
-	sync
-	echo 3 > /proc/sys/vm/drop_caches
+	off=0
+	for f in $(echo "$2" | tr , ' '); do
+		unzip -p "$ZIP" "$f" | dd of=$B/$1 bs=1048576 seek=$off conv=notrunc 2>/dev/null || fail "writing $1"
+		sync
+		echo 3 > /proc/sys/vm/drop_caches
+		off=$((off + 64))
+	done
 	[ "$(head -c "$3" $B/$1 | sha256sum | cut -c1-64)" = "$4" ] || fail "$1 reads back differently"
 }
 for i in $IMAGES; do
