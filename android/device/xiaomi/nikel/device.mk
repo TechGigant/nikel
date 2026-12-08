@@ -110,3 +110,8 @@ TARGET_FOLLOWS_LATEST_VINTF_TARGET_LEVEL := true
 PRODUCT_SOONG_NAMESPACES += \
     $(DEVICE_PATH) \
     kernel/mainline/configs
+
+# Optional inline MindTheGapps (vendor/gapps kept strictly outside public repos)
+ifeq ($(WITH_GAPPS),true)
+$(call inherit-product, vendor/gapps/arm64/arm64-vendor.mk)
+endif

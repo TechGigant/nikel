@@ -1,0 +1,31 @@
+diff --git a/services/usb/java/com/android/server/usb/UsbDeviceManager.java b/services/usb/java/com/android/server/usb/UsbDeviceManager.java
+index dad657b08fc9..48446919841c 100644
+--- a/services/usb/java/com/android/server/usb/UsbDeviceManager.java
++++ b/services/usb/java/com/android/server/usb/UsbDeviceManager.java
+@@ -2578,8 +2578,10 @@ public class UsbDeviceManager implements ActivityTaskManagerInternal.ScreenObser
+                     mCurrentGadgetHalVersion = UsbManager.GADGET_HAL_V1_0;
+                     updateUsbGadgetHalVersion();
+                 }
+-                String state = FileUtils.readTextFile(new File(STATE_PATH), 0, null).trim();
+-                updateState(state);
++                if (!mUsbDeviceManager.mEnableUdcSysfsUsbStateUpdate) {
++                    String state = FileUtils.readTextFile(new File(STATE_PATH), 0, null).trim();
++                    updateState(state);
++                }
+             } catch (NoSuchElementException e) {
+                 Slog.e(TAG, "Usb gadget hal not found", e);
+             } catch (Exception e) {
+diff --git a/services/usb/java/com/android/server/usb/UsbService.java b/services/usb/java/com/android/server/usb/UsbService.java
+index ce7ae67f7508..51ae51b63896 100644
+--- a/services/usb/java/com/android/server/usb/UsbService.java
++++ b/services/usb/java/com/android/server/usb/UsbService.java
+@@ -239,7 +239,8 @@ public class UsbService extends IUsbManager.Stub {
+             mAuthManager = new UsbAuthManager(context, mUserManager, mHostManager);
+             mHostManager.setAuthManager(mAuthManager);
+         }
+-        if (new File("/sys/class/android_usb").exists()) {
++        if (new File("/sys/class/android_usb").exists()
++                || new File("/sys/class/udc").exists()) {
+             mDeviceManager = new UsbDeviceManager(context, mAlsaManager, mSettingsManager,
+                     mPermissionManager);
+         }

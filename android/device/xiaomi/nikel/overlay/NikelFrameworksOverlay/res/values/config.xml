@@ -52,4 +52,7 @@
          by the GPU, full screen, on every frame of a shade or drawer animation (the drawer:
          33 % janky frames, 45 missed). Unscaled it stays on a plane. -->
     <item name="config_wallpaperMaxScale" format="float" type="dimen">1</item>
+
+    <!-- Mainline kernel exposes /sys/class/udc/<udc>/state rather than legacy /sys/class/android_usb -->
+    <bool name="config_enableUdcSysfsUsbStateUpdate">true</bool>
 </resources>

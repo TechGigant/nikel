@@ -20,3 +20,11 @@ are not applied yet.
   effects for every device. This phone's motor is on or off, and the volume slider's stream
   of soft ticks came out as a long buzz. Two properties, `vendor.vibrator.amplitude_control`
   and `vendor.vibrator.compose`, switch the claims off; `vendor.prop` sets both to false.
+- `frameworks/base/0001`: `UsbService` only starts `UsbDeviceManager` when legacy
+  `/sys/class/android_usb` exists, which pristine mainline Linux does not create. Check
+  `/sys/class/udc` as well (paired with `config_enableUdcSysfsUsbStateUpdate` in the overlay)
+  and skip the legacy `STATE_PATH` read when UDC sysfs monitoring is enabled.
+- `hardware/google/pixel/0001`, `hardware/mainline/common/0002`: `libpixelusb` and the
+  mainline USB gadget HAL write `"none"` to `/config/usb_gadget/g1/UDC` to unbind the gadget,
+  an Android Common Kernel extension. Mainline `configfs.c` only unbinds on an empty string
+  (`"\n"`), otherwise returning `-ENODEV`/`-EBUSY` and breaking function switches.

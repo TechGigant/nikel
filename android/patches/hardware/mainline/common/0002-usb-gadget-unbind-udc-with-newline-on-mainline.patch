@@ -1,0 +1,13 @@
+diff --git a/interfaces/usb/gadget/mainline/UsbGadget.cpp b/interfaces/usb/gadget/mainline/UsbGadget.cpp
+index ce3c0ff..cf7589e 100644
+--- a/interfaces/usb/gadget/mainline/UsbGadget.cpp
++++ b/interfaces/usb/gadget/mainline/UsbGadget.cpp
+@@ -194,7 +194,7 @@ ScopedAStatus UsbGadget::reset(const shared_ptr<IUsbGadgetCallback>& callback,
+                                int64_t in_transactionId) {
+     ALOGI("USB Gadget reset");
+ 
+-    if (!WriteStringToFile("none", PULLUP_PATH)) {
++    if (!WriteStringToFile("\n", PULLUP_PATH)) {
+         ALOGI("Gadget cannot be pulled down");
+         if (callback) callback->resetCb(Status::ERROR, in_transactionId);
+         return ScopedAStatus::fromServiceSpecificErrorWithMessage(-1,

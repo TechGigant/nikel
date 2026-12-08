@@ -1,0 +1,44 @@
+diff --git a/usb/CommonUtils.cpp b/usb/CommonUtils.cpp
+index 6e0f08c9..a7ca8113 100644
+--- a/usb/CommonUtils.cpp
++++ b/usb/CommonUtils.cpp
+@@ -158,7 +158,7 @@ bool setVidPidCommon(const char *vid, const char *pid) {
+ bool resetGadgetCommon() {
+     ALOGI("setCurrentUsbFunctions None");
+ 
+-    if (!WriteStringToFile("none", PULLUP_PATH))
++    if (!WriteStringToFile("\n", PULLUP_PATH))
+         ALOGI("Gadget cannot be pulled down");
+ 
+     if (!WriteStringToFile("0", DEVICE_CLASS_PATH))
+diff --git a/usb/MonitorFfs.cpp b/usb/MonitorFfs.cpp
+index c040c12f..5dae01ae 100644
+--- a/usb/MonitorFfs.cpp
++++ b/usb/MonitorFfs.cpp
+@@ -163,7 +163,7 @@ void *MonitorFfs::startMonitorFd(void *param) {
+             if (monitorFfs->isUsbGadgetMode()) {
+                 monitorFfs->mWriteUdcLastError = errno;
+                 ALOGE("Failed to pull up Gadget, err:%d %s", errno, strerror(errno));
+-                if (WriteStringToFile("none", PULLUP_PATH)) {
++                if (WriteStringToFile("\n", PULLUP_PATH)) {
+                     ALOGI("clear Gadget due to the failure");
+                 }
+             }
+@@ -209,7 +209,7 @@ void *MonitorFfs::startMonitorFd(void *param) {
+                         monitorFfs->mWriteUdc = true;
+                         gadgetPullup = false;
+ 
+-                        if (WriteStringToFile("none", PULLUP_PATH)) {
++                        if (WriteStringToFile("\n", PULLUP_PATH)) {
+                             ALOGI("GADGET pulled down");
+                         }
+ 
+@@ -237,7 +237,7 @@ void *MonitorFfs::startMonitorFd(void *param) {
+                                 monitorFfs->mWriteUdcLastError = errno;
+                                 ALOGE("Failed to pull up Gadget, err:%d %s", errno,
+                                       strerror(errno));
+-                                if (WriteStringToFile("none", PULLUP_PATH)) {
++                                if (WriteStringToFile("\n", PULLUP_PATH)) {
+                                     ALOGI("clear Gadget due to the failure");
+                                 }
+                             }
