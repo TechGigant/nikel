@@ -1,0 +1,52 @@
+diff --git a/src/gbm/backends/dri/gbm_dri.c b/src/gbm/backends/dri/gbm_dri.c
+index 6640f16da77..4c1140e9416 100644
+--- a/src/gbm/backends/dri/gbm_dri.c
++++ b/src/gbm/backends/dri/gbm_dri.c
+@@ -1045,6 +1045,7 @@ gbm_dri_bo_map(struct gbm_bo *_bo,
+ {
+    struct gbm_dri_device *dri = gbm_dri_device(_bo->gbm);
+    struct gbm_dri_bo *bo = gbm_dri_bo(_bo);
++   void *map;
+ 
+    /* If it's a dumb buffer, we already have a mapping */
+    if (bo->map) {
+@@ -1063,12 +1064,14 @@ gbm_dri_bo_map(struct gbm_bo *_bo,
+                                              &error, NULL, true);
+    }
+    assert(dri->context);
+-   mtx_unlock(&dri->mutex);
+ 
+    /* GBM flags and DRI flags are the same, so just pass them on */
+-   return dri2_map_image(dri->context, bo->image, x, y,
+-                               width, height, flags, (int *)stride,
+-                               map_data);
++   map = dri2_map_image(dri->context, bo->image, x, y,
++                        width, height, flags, (int *)stride,
++                        map_data);
++   mtx_unlock(&dri->mutex);
++
++   return map;
+ }
+ 
+ static void
+@@ -1084,8 +1087,11 @@ gbm_dri_bo_unmap(struct gbm_bo *_bo, void *map_data)
+       return;
+    }
+ 
+-   if (!dri->context)
++   mtx_lock(&dri->mutex);
++   if (!dri->context) {
++      mtx_unlock(&dri->mutex);
+       return;
++   }
+ 
+    dri2_unmap_image(dri->context, bo->image, map_data);
+ 
+@@ -1095,6 +1101,7 @@ gbm_dri_bo_unmap(struct gbm_bo *_bo, void *map_data)
+     * mechanism, we need to flush here.
+     */
+    dri_flush(dri->context, NULL, __DRI2_FLUSH_CONTEXT, 0);
++   mtx_unlock(&dri->mutex);
+ }
+ 
+ 

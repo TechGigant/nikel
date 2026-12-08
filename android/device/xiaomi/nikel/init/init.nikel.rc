@@ -17,6 +17,9 @@ on fs
 
 on late-fs
     mount_all --late
+    # ZRAM (75% of RAM, kernel defaults to lz4); disable swap readahead for in-RAM swap.
+    write /proc/sys/vm/page-cluster 0
+    swapon_all /vendor/etc/fstab.nikel
 
 on boot
     # The composer runs as system and sets the brightness through the panel's backlight device

@@ -13,6 +13,14 @@ are not applied yet.
 - `external/mesa/0001`: Mesa merge request 46050, a fix for the Midgard compiler (Mesa issue
   16052). Without it Firefox draws rounded boxes with their corners cut. To be dropped once a
   Mesa release has it.
+- `external/mesa/0002`: `gbm_dri_bo_map()` and `gbm_dri_bo_unmap()` share one `dri->context`
+  across all callers on a `gbm_device` but only held `dri->mutex` while lazily creating it,
+  not while calling `dri2_map_image()`, `dri2_unmap_image()`, and `dri_flush()`. Under
+  concurrent Binder requests in `android.hardware.graphics.allocator-service.minigbm_upstream`,
+  two threads raced inside Panfrost (`panfrost_batch_cleanup()` zeroing a batch slot while
+  another thread was in `panfrost_batch_init()` -> `panfrost_bo_create(NULL, ...)` SIGSEGV),
+  killing the allocator and triggering an Android soft reboot. Keep `dri->mutex` held across
+  the context calls.
 - `packages/modules/Wifi/0001`: the Wi-Fi service asks only a vendor HAL for the factory MAC
   address, and this device has none. It now takes the interface's address from sysfs while
   the kernel marks it permanent.
