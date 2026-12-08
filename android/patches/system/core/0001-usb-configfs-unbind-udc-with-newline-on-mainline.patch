@@ -1,0 +1,11 @@
+diff --git a/rootdir/init.usb.configfs.rc b/rootdir/init.usb.configfs.rc
+index 3a33c94d3..2467c08e3 100644
+--- a/rootdir/init.usb.configfs.rc
++++ b/rootdir/init.usb.configfs.rc
+@@ -1,5 +1,5 @@
+ on property:sys.usb.config=none && property:sys.usb.configfs=1
+-    write /config/usb_gadget/g1/UDC "none"
++    write /config/usb_gadget/g1/UDC "\n"
+     stop adbd
+     setprop sys.usb.ffs.ready 0
+     write /config/usb_gadget/g1/bDeviceClass 0

@@ -67,3 +67,7 @@ ro.soc.model=MT6797
 # The vibration motor is on or off (VIBR LDO): no strength steps, no composed primitives
 vendor.vibrator.amplitude_control=false
 vendor.vibrator.compose=false
+
+# Mali-T880 (Panfrost) supports OpenGL ES 3.1 (0x00030001). Without this Android reports
+# GLES 1.0 (0) to PackageManager and Play Store marks GLES 2.0/3.0+ apps incompatible.
+ro.opengles.version=196609

@@ -1,0 +1,52 @@
+diff --git a/etc/init.rc b/etc/init.rc
+index 0475b388..86e2266d 100644
+--- a/etc/init.rc
++++ b/etc/init.rc
+@@ -191,7 +191,7 @@ on property:sys.usb.config=fastboot && property:sys.usb.configfs=0
+ 
+ # Configfs triggers
+ on property:sys.usb.config=none && property:sys.usb.configfs=1
+-    write /config/usb_gadget/g1/UDC "none"
++    write /config/usb_gadget/g1/UDC "\n"
+     stop adbd
+     stop fastbootd
+     setprop sys.usb.ffs.ready 0
+diff --git a/recovery_ui/ui.cpp b/recovery_ui/ui.cpp
+index ead4c51c..899ec267 100644
+--- a/recovery_ui/ui.cpp
++++ b/recovery_ui/ui.cpp
+@@ -660,18 +660,25 @@ void RecoveryUI::InterruptKey() {
+ 
+ bool RecoveryUI::IsUsbConnected() {
+   int fd = open("/sys/class/android_usb/android0/state", O_RDONLY);
+-  if (fd < 0) {
+-    printf("failed to open /sys/class/android_usb/android0/state: %s\n", strerror(errno));
+-    return 0;
++  if (fd >= 0) {
++    char buf;
++    // USB is connected if android_usb state is CONNECTED or CONFIGURED.
++    int connected = (TEMP_FAILURE_RETRY(read(fd, &buf, 1)) == 1) && (buf == 'C');
++    if (close(fd) < 0) {
++      printf("failed to close /sys/class/android_usb/android0/state: %s\n", strerror(errno));
++    }
++    return connected;
+   }
+ 
+-  char buf;
+-  // USB is connected if android_usb state is CONNECTED or CONFIGURED.
+-  int connected = (TEMP_FAILURE_RETRY(read(fd, &buf, 1)) == 1) && (buf == 'C');
+-  if (close(fd) < 0) {
+-    printf("failed to close /sys/class/android_usb/android0/state: %s\n", strerror(errno));
++  // Mainline kernels expose /sys/class/udc/<controller>/state instead of android_usb.
++  std::string udc = android::base::GetProperty("sys.usb.controller", "");
++  if (!udc.empty()) {
++    std::string state;
++    if (android::base::ReadFileToString("/sys/class/udc/" + udc + "/state", &state)) {
++      return android::base::Trim(state) == "configured";
++    }
+   }
+-  return connected;
++  return false;
+ }
+ 
+ bool RecoveryUI::IsKeyPressed(int key) {

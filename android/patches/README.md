@@ -28,3 +28,7 @@ are not applied yet.
   mainline USB gadget HAL write `"none"` to `/config/usb_gadget/g1/UDC` to unbind the gadget,
   an Android Common Kernel extension. Mainline `configfs.c` only unbinds on an empty string
   (`"\n"`), otherwise returning `-ENODEV`/`-EBUSY` and breaking function switches.
+- `bootable/recovery/0001`, `system/core/0001`: same mainline configfs UDC unbind (`"\n"`
+  instead of `"none"`) in recovery's `init.rc` and `init.usb.configfs.rc`, and make
+  `RecoveryUI::IsUsbConnected()` fall back to `/sys/class/udc/<controller>/state` when legacy
+  `/sys/class/android_usb/android0/state` is absent.
